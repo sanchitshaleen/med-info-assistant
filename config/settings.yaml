@@ -1,0 +1,33 @@
+model:
+  generation:
+    name: "mistral"            # Ollama model tag (dev); swap to Mistral-7B-Instruct-v0.3-Q4_K_M for vLLM prod
+    base_url: "http://localhost:11434/v1"
+    max_tokens: 400
+    temperature: 0.1
+  embedding:
+    name: "nomic-embed-text"
+    base_url: "http://localhost:11434/v1"
+    dimensions: 768
+  eval_grader:
+    name: "llama3.2"           # Different model family from generator — prevents circularity
+    base_url: "http://localhost:11434/v1"
+
+prompt_version: "1.0.0"
+index_version: "1.0.0"
+
+database:
+  url: "sqlite:///data/medinfo.db"
+
+data:
+  raw_dir: "data/raw"
+  synthetic_dir: "data/synthetic"
+  golden_dir: "data/golden"
+
+ingest:
+  stale_threshold_days: 2
+  index_last_checked: null    # updated by refresh.py after each run
+
+retrieval:
+  top_k: 8
+  keyword_weight: 0.4
+  semantic_weight: 0.6

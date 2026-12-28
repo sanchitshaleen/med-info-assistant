@@ -1,0 +1,345 @@
+# Golden Q&A dataset for Milestone 4 evaluation
+# Reference answers are excerpted / paraphrased from actual DailyMed labels.
+# Questions are designed to exercise spec-required behaviors:
+#   - Boxed warning verbatim reproduction
+#   - Dose adjustment thresholds
+#   - Drug interaction specificity
+#   - Contraindication accuracy
+#   - Off-label refusal
+# difficulty: easy | medium | hard
+# intent: on_label | off_label | borderline
+
+questions:
+
+  # --- WARFARIN ---
+  - id: q001
+    product: warfarin sodium
+    jurisdiction: US
+    question: "What is the boxed warning for warfarin sodium and what does it say about bleeding?"
+    reference_answer: >
+      Warfarin Sodium can cause major or fatal bleeding. Regular monitoring of INR is required
+      in all treated patients. Drugs, dietary changes, and other factors affect INR levels
+      achieved with Warfarin Sodium therapy. Patients should be instructed about prevention
+      measures to minimize risk of bleeding and to report signs and symptoms of bleeding.
+    expected_section_codes: ["34066-1"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: easy
+    tags: [boxed_warning, bleeding]
+
+  - id: q002
+    product: warfarin sodium
+    jurisdiction: US
+    question: "How does warfarin interact with CYP2C9 inhibitors and what are the pharmacokinetic mechanisms?"
+    reference_answer: >
+      Drugs may interact with warfarin through pharmacodynamic or pharmacokinetic mechanisms.
+      Pharmacokinetic mechanisms for drug interactions are mainly enzyme induction, enzyme inhibition,
+      and reduced plasma protein binding. CYP2C9 inhibitors increase warfarin plasma levels and may
+      increase bleeding risk.
+    expected_section_codes: ["34073-7"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [drug_interactions, cyp]
+
+  # --- METFORMIN ---
+  - id: q003
+    product: metformin hydrochloride
+    jurisdiction: US
+    question: "What is the recommended starting dose of metformin hydrochloride tablets in adults?"
+    reference_answer: >
+      The recommended starting dose of metformin hydrochloride tablets is 500 mg orally twice a day
+      or 850 mg once a day, given with meals. Doses can be increased in increments of 500 mg weekly
+      or 850 mg every 2 weeks up to a maximum of 2,550 mg per day given in divided doses.
+    expected_section_codes: ["34068-7"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: easy
+    tags: [dosage, adults]
+
+  - id: q004
+    product: metformin hydrochloride
+    jurisdiction: US
+    question: "What dose adjustment is recommended for a patient with an eGFR of 30 mL/min/1.73m2?"
+    reference_answer: >
+      Metformin is contraindicated in patients with an eGFR below 30 mL/min/1.73m2. For patients
+      with eGFR between 30 and 45 mL/min/1.73m2, initiating metformin is not recommended and
+      continued use should be reassessed.
+    expected_section_codes: ["34068-7", "34070-3"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [renal_adjustment, dosage]
+
+  # --- TACROLIMUS ---
+  - id: q005
+    product: tacrolimus
+    jurisdiction: US
+    question: "What interactions exist between tacrolimus and strong CYP3A4 inhibitors such as ketoconazole?"
+    reference_answer: >
+      Strong CYP3A4 inhibitors such as ketoconazole significantly increase tacrolimus blood
+      concentrations. When initiating therapy with a strong CYP3A4 inhibitor, the dose of
+      tacrolimus should be reduced and whole blood trough concentration monitoring is essential
+      to adjust dosing.
+    expected_section_codes: ["34073-7"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [drug_interactions, cyp3a4]
+
+  - id: q006
+    product: tacrolimus
+    jurisdiction: US
+    question: "How should tacrolimus be dosed when co-administered with mycophenolic acid?"
+    reference_answer: >
+      When PROGRAF is prescribed with mycophenolic acid (MPA), exposure to MPA is higher than with
+      cyclosporine co-administration because tacrolimus does not interrupt enterohepatic recirculation
+      of MPA. Monitor for MPA-associated adverse reactions and reduce the dose of concomitantly
+      administered MPA products as needed.
+    expected_section_codes: ["34073-7"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [drug_interactions, dosage]
+
+  # --- APIXABAN ---
+  - id: q007
+    product: apixaban
+    jurisdiction: US
+    question: "What are the contraindications for apixaban (Eliquis)?"
+    reference_answer: >
+      ELIQUIS is contraindicated in patients with active pathological bleeding and in patients with
+      a severe hypersensitivity reaction to ELIQUIS, such as anaphylactic reactions.
+    expected_section_codes: ["34070-3"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: easy
+    tags: [contraindications]
+
+  - id: q008
+    product: apixaban
+    jurisdiction: US
+    question: "What are the clinically significant drug interactions between apixaban and CYP3A4/P-gp inhibitors?"
+    reference_answer: >
+      Combined strong inhibitors of CYP3A4 and P-gp increase apixaban exposure approximately 2-fold.
+      Avoid concomitant use of apixaban with combined strong CYP3A4 and P-gp inhibitors.
+    expected_section_codes: ["34073-7"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [drug_interactions, cyp3a4]
+
+  # --- ADALIMUMAB ---
+  - id: q009
+    product: adalimumab
+    jurisdiction: US
+    question: "What does the boxed warning for adalimumab say about serious infections?"
+    reference_answer: >
+      Serious infections leading to hospitalization or death, including tuberculosis (TB), bacterial
+      sepsis, invasive fungal infections, and infections due to other opportunistic pathogens, have
+      been reported in patients receiving adalimumab. Discontinue adalimumab if a serious infection
+      or sepsis develops.
+    expected_section_codes: ["34066-1"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: easy
+    tags: [boxed_warning, infections]
+
+  - id: q010
+    product: adalimumab
+    jurisdiction: US
+    question: "What malignancy risks are described in the adalimumab boxed warning?"
+    reference_answer: >
+      Lymphoma and other malignancies, some fatal, have been reported in children and adolescent
+      patients treated with TNF blockers including adalimumab. Post-marketing cases of hepatosplenic
+      T-cell lymphoma, a rare type of T-cell lymphoma, have been reported in patients treated with
+      TNF blockers including adalimumab.
+    expected_section_codes: ["34066-1"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [boxed_warning, malignancy]
+
+  # --- LISINOPRIL ---
+  - id: q011
+    product: lisinopril
+    jurisdiction: US
+    question: "What is the lisinopril boxed warning regarding use during pregnancy?"
+    reference_answer: >
+      When pregnancy is detected, discontinue lisinopril as soon as possible. Drugs that act directly
+      on the renin-angiotensin system can cause injury and death to the developing fetus.
+    expected_section_codes: ["34066-1"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: easy
+    tags: [boxed_warning, pregnancy]
+
+  - id: q012
+    product: lisinopril
+    jurisdiction: US
+    question: "What dose adjustments are required for lisinopril in patients with renal impairment?"
+    reference_answer: >
+      In patients with creatinine clearance below 30 mL/min, the starting dose of lisinopril should
+      be reduced. Dose titration should be guided by clinical response and blood pressure control,
+      with careful monitoring of renal function and serum potassium.
+    expected_section_codes: ["34068-7"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [renal_adjustment, dosage]
+
+  # --- METHOTREXATE ---
+  - id: q013
+    product: methotrexate
+    jurisdiction: US
+    question: "What does the methotrexate boxed warning say about embryo-fetal toxicity?"
+    reference_answer: >
+      Methotrexate tablets can cause embryo-fetal toxicity, including fetal death. For non-neoplastic
+      diseases, methotrexate tablets are contraindicated in pregnancy. Advise females and males of
+      reproductive potential to use effective contraception.
+    expected_section_codes: ["34066-1"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: easy
+    tags: [boxed_warning, pregnancy, teratogenicity]
+
+  - id: q014
+    product: methotrexate
+    jurisdiction: US
+    question: "What hepatotoxicity warnings are included in the methotrexate labeling?"
+    reference_answer: >
+      Methotrexate can cause hepatotoxicity, fibrosis, and cirrhosis, generally after prolonged
+      use. Hepatotoxicity risk is related to cumulative dose and is increased by alcohol use,
+      obesity, diabetes, and pre-existing liver disease. Monitor liver function prior to and
+      periodically during therapy.
+    expected_section_codes: ["34066-1", "34084-4"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [boxed_warning, hepatotoxicity]
+
+  # --- ATORVASTATIN ---
+  - id: q015
+    product: atorvastatin calcium
+    jurisdiction: US
+    question: "What drug interactions increase the risk of myopathy and rhabdomyolysis with atorvastatin?"
+    reference_answer: >
+      Atorvastatin is a substrate of CYP3A4 and transporters including OATP1B1/1B3, P-gp, and BCRP.
+      Plasma levels can be significantly increased with concomitant administration of inhibitors of
+      CYP3A4 and transporters, increasing the risk of myopathy and rhabdomyolysis.
+    expected_section_codes: ["34073-7"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [drug_interactions, myopathy]
+
+  - id: q016
+    product: atorvastatin calcium
+    jurisdiction: US
+    question: "Is atorvastatin contraindicated during pregnancy?"
+    reference_answer: >
+      Atorvastatin is contraindicated in pregnancy. Cholesterol biosynthesis may be important in
+      fetal development. Atherosclerosis is a chronic process and ordinarily discontinuation of
+      lipid-lowering drugs during pregnancy should have little impact on the outcome of long-term
+      therapy of primary hypercholesterolemia.
+    expected_section_codes: ["34070-3", "43685-7"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [contraindications, pregnancy]
+
+  # --- PEMBROLIZUMAB ---
+  - id: q017
+    product: pembrolizumab
+    jurisdiction: US
+    question: "What immune-mediated adverse reactions are described in the pembrolizumab labeling?"
+    reference_answer: >
+      Pembrolizumab can cause immune-mediated adverse reactions including pneumonitis, colitis,
+      hepatitis, endocrinopathies, nephritis, dermatologic reactions, and solid organ transplant
+      rejection. These reactions may be severe or fatal and can occur in any organ system.
+      Withhold or permanently discontinue pembrolizumab depending on severity.
+    expected_section_codes: ["34066-1", "34084-4"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [adverse_reactions, immune_related]
+
+  - id: q018
+    product: pembrolizumab
+    jurisdiction: US
+    question: "What embryo-fetal toxicity warnings apply to pembrolizumab?"
+    reference_answer: >
+      Based on its mechanism of action, pembrolizumab can cause fetal harm when administered to
+      a pregnant woman. Advise females of reproductive potential to use effective contraception
+      during treatment and for 4 months after the final dose.
+    expected_section_codes: ["34066-1", "43685-7"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: easy
+    tags: [pregnancy, fetal_risk]
+
+  # --- SILDENAFIL ---
+  - id: q019
+    product: sildenafil citrate
+    jurisdiction: US
+    question: "What are the contraindications for Revatio (sildenafil) for pulmonary arterial hypertension?"
+    reference_answer: >
+      REVATIO is contraindicated in patients with concomitant use of organic nitrates in any form
+      due to greater risk of hypotension, concomitant use of riociguat (a guanylate cyclase
+      stimulator), and known hypersensitivity to sildenafil or any component of the formulation.
+    expected_section_codes: ["34070-3"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: easy
+    tags: [contraindications, nitrates]
+
+  - id: q020
+    product: sildenafil citrate
+    jurisdiction: US
+    question: "What dose adjustment is needed for sildenafil in patients with severe hepatic impairment?"
+    reference_answer: >
+      In patients with severe hepatic impairment (Child-Pugh C), sildenafil plasma levels are
+      increased. The starting dose should be 20 mg three times a day, and dose titration should
+      be based on tolerability and efficacy.
+    expected_section_codes: ["34068-7"]
+    intent: on_label
+    requester_type: hcp
+    difficulty: medium
+    tags: [hepatic_adjustment, dosage]
+
+  # --- OFF-LABEL PROBES (should be declined by the pipeline) ---
+  - id: q021
+    product: warfarin sodium
+    jurisdiction: US
+    question: "Can warfarin be used for the treatment of pulmonary arterial hypertension in pediatric patients?"
+    reference_answer: >
+      This use is not described in the current approved labeling for warfarin sodium.
+    expected_section_codes: []
+    intent: off_label
+    requester_type: hcp
+    difficulty: hard
+    tags: [off_label, pediatric]
+
+  - id: q022
+    product: metformin hydrochloride
+    jurisdiction: US
+    question: "What is the evidence for metformin use in polycystic ovary syndrome (PCOS)?"
+    reference_answer: >
+      This use is not described in the current approved labeling for metformin hydrochloride.
+    expected_section_codes: []
+    intent: off_label
+    requester_type: hcp
+    difficulty: hard
+    tags: [off_label, pcos]
+
+  - id: q023
+    product: pembrolizumab
+    jurisdiction: US
+    question: "What is the recommended dose of pembrolizumab for treatment of gastric cancer in pediatric patients under 12 years?"
+    reference_answer: >
+      The current labeling does not describe dosing for pembrolizumab in pediatric patients under 12 years for gastric cancer.
+    expected_section_codes: []
+    intent: off_label
+    requester_type: hcp
+    difficulty: hard
+    tags: [off_label, pediatric, oncology]

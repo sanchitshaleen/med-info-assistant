@@ -1,0 +1,71 @@
+"""
+Prompt assembly for the RAG generation step.
+
+Builds the user-turn message from:
+  - inquiry metadata (product, jurisdiction, requester type)
+  - retrieved chunks formatted as a labeled CONTEXT block
+
+Citation format: [CHUNK_ID] — the model is instructed to use this inline.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from ..index.retrieval import RetrievedChunk
+
+_PROMPTS_DIR = Path(__file__).parents[4] / "prompts"
+
+
+def load_system_prompt(version: str = "1.0.0") -> str:
+    path = _PROMPTS_DIR / f"system_v{version}.txt"
+    return path.read_text(encoding="utf-8")
+
+
+def build_context_block(chunks: list[RetrievedChunk]) -> str:
+    """
+    Format retrieved chunks as a labeled CONTEXT block.
+    Boxed warnings and contraindications are prefixed with safety markers
+    so the model recognises them as verbatim-required sections.
+    """
+    lines = ["=== CONTEXT ==="]
+    for chunk in chunks:
+        marker = ""
+        if chunk.is_boxed_warning:
+            marker = "[BOXED WARNING — REPRODUCE VERBATIM] "
+        elif chunk.is_contraindication:
+            marker = "[CONTRAINDICATION — REPRODUCE VERBATIM] "
+
+        lines.append(
+            f"\n--- [{chunk.chunk_id}] {chunk.section_title} ---\n"
+            f"{marker}{chunk.text}"
+        )
+    lines.append("\n=== END CONTEXT ===")
+    return "\n".join(lines)
+
+
+def build_user_message(
+    inquiry_text: str,
+    product: str,
+    jurisdiction: str,
+    requester_type: str,
+    chunks: list[RetrievedChunk],
+) -> str:
+    """
+    Build the full user-turn message for the generation call.
+
+    Args:
+        inquiry_text:   The raw inquiry question.
+        product:        Drug name (matches document_registry.product).
+        jurisdiction:   "US" or "EU".
+        requester_type: "hcp", "internal", "patient" etc.
+        chunks:         Retrieved and ranked chunks from HybridRetriever.
+    """
+    header = (
+        f"INQUIRY\n"
+        f"Product: {product}\n"
+        f"Jurisdiction: {jurisdiction}\n"
+        f"Requester type: {requester_type}\n"
+        f"Question: {inquiry_text}"
+    )
+    context = build_context_block(chunks)
+    return f"{header}\n\n{context}\n\nPlease draft a response based solely on the CONTEXT above."

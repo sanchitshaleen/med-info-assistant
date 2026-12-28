@@ -1,0 +1,283 @@
+"""
+Milestone 3 unit tests — guardrails, prompt assembly, AE screen.
+
+All offline. No Ollama required.
+
+Run:
+    pytest tests/test_milestone3.py -v
+"""
+from __future__ import annotations
+
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
+from medinfo.generate import guardrails as gr
+from medinfo.generate.guardrails import (
+    citations,
+    jurisdiction,
+    numbers,
+    offlabel,
+    run_all,
+    verbatim,
+)
+from medinfo.generate.pipeline import _screen_ae
+from medinfo.generate.prompt import build_context_block, build_user_message
+from medinfo.index.retrieval import RetrievedChunk
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _chunk(
+    chunk_id: str,
+    text: str,
+    is_bw: bool = False,
+    is_ci: bool = False,
+    section_title: str = "Section",
+) -> RetrievedChunk:
+    return RetrievedChunk(
+        chunk_id=chunk_id,
+        doc_id="test_doc",
+        section_code="34066-1" if is_bw else ("34070-3" if is_ci else "34068-7"),
+        section_title=section_title,
+        text=text,
+        is_boxed_warning=is_bw,
+        is_contraindication=is_ci,
+        rrf_score=0.9,
+    )
+
+
+# ---------------------------------------------------------------------------
+# citations guardrail
+# ---------------------------------------------------------------------------
+
+class TestCitationsGuardrail:
+    def test_valid_citation_passes(self):
+        chunk = _chunk("warf/bw", "Risk of serious bleeding.")
+        answer = "Warfarin carries a risk of serious bleeding. [warf/bw]\n\nReferences: [warf/bw]"
+        result = citations(answer, [chunk])
+        assert result["passed"] is True
+
+    def test_no_citation_fails(self):
+        chunk = _chunk("warf/bw", "Risk of serious bleeding.")
+        answer = "Warfarin carries a risk of serious bleeding."
+        result = citations(answer, [chunk])
+        assert result["passed"] is False
+        assert "no citations" in result["details"].lower()
+
+    def test_hallucinated_id_fails(self):
+        chunk = _chunk("warf/bw", "Risk of serious bleeding.")
+        answer = "Bleeding risk noted. [made_up_id]\n\nReferences: [made_up_id]"
+        result = citations(answer, [chunk])
+        assert result["passed"] is False
+        assert "made_up_id" in result["details"]
+
+    def test_multiple_valid_citations_pass(self):
+        chunks = [_chunk("warf/bw", "Bleeding."), _chunk("warf/da", "Dose 5 mg.")]
+        answer = "Risk [warf/bw]. Dose is 5 mg [warf/da].\n\nReferences: [warf/bw], [warf/da]"
+        result = citations(answer, chunks)
+        assert result["passed"] is True
+
+
+# ---------------------------------------------------------------------------
+# verbatim guardrail
+# ---------------------------------------------------------------------------
+
+class TestVerbatimGuardrail:
+    BW_TEXT = (
+        "WARNING: LIFE-THREATENING HEMORRHAGE. Warfarin sodium can cause major or "
+        "fatal bleeding. Bleeding is more likely during the initiation of therapy "
+        "and with a higher dose."
+    )
+
+    def test_no_safety_sections_passes(self):
+        chunk = _chunk("warf/da", "Dose 5 mg once daily.")
+        answer = "The recommended dose is 5 mg once daily. [warf/da]"
+        result = verbatim(answer, [chunk])
+        assert result["passed"] is True
+
+    def test_verbatim_text_present_passes(self):
+        chunk = _chunk("warf/bw", self.BW_TEXT, is_bw=True)
+        # First 10 words of BW_TEXT: "WARNING: LIFE-THREATENING HEMORRHAGE. Warfarin sodium can cause major or fatal"
+        answer = "WARNING: LIFE-THREATENING HEMORRHAGE. Warfarin sodium can cause major or fatal bleeding. [warf/bw]"
+        result = verbatim(answer, [chunk])
+        assert result["passed"] is True
+
+    def test_paraphrased_boxed_warning_fails(self):
+        chunk = _chunk("warf/bw", self.BW_TEXT, is_bw=True)
+        answer = "There is a risk of significant bleeding with this medication. [warf/bw]"
+        result = verbatim(answer, [chunk])
+        assert result["passed"] is False
+
+    def test_contraindication_verbatim_check(self):
+        ci_text = "Warfarin is contraindicated in patients with active hemorrhage anywhere in the body."
+        chunk = _chunk("warf/ci", ci_text, is_ci=True)
+        # First 10 words: "Warfarin is contraindicated in patients with active hemorrhage anywhere in"
+        answer = "Warfarin is contraindicated in patients with active hemorrhage anywhere in the body. [warf/ci]"
+        result = verbatim(answer, [chunk])
+        assert result["passed"] is True
+
+
+# ---------------------------------------------------------------------------
+# numbers guardrail
+# ---------------------------------------------------------------------------
+
+class TestNumbersGuardrail:
+    def test_no_numbers_passes(self):
+        chunk = _chunk("warf/bw", "Risk of serious bleeding.")
+        answer = "Warfarin carries a risk of serious bleeding. [warf/bw]"
+        result = numbers(answer, [chunk])
+        assert result["passed"] is True
+
+    def test_correct_number_passes(self):
+        chunk = _chunk("warf/da", "Recommended dose: 5 mg once daily.")
+        answer = "The recommended dose is 5 mg once daily. [warf/da]"
+        result = numbers(answer, [chunk])
+        assert result["passed"] is True
+
+    def test_hallucinated_number_fails(self):
+        chunk = _chunk("warf/da", "Recommended dose: 5 mg once daily.")
+        answer = "The recommended dose is 10 mg once daily. [warf/da]"
+        result = numbers(answer, [chunk])
+        assert result["passed"] is False
+        assert "10 mg" in result["details"]
+
+    def test_multiple_numbers_all_valid(self):
+        chunk = _chunk("warf/da", "Initial dose 2 mg to 5 mg daily. Reduce to 1 mg if INR > 3.")
+        answer = "Start at 2 mg to 5 mg daily [warf/da]. Reduce to 1 mg if INR > 3 [warf/da]."
+        result = numbers(answer, [chunk])
+        assert result["passed"] is True
+
+
+# ---------------------------------------------------------------------------
+# offlabel guardrail
+# ---------------------------------------------------------------------------
+
+class TestOfflabelGuardrail:
+    def test_sufficient_context_passes(self):
+        chunks = [
+            _chunk("warf/bw", "Bleeding risk."),
+            _chunk("warf/da", "Dose 5 mg."),
+        ]
+        result = offlabel("What is the dose?", chunks)
+        assert result["passed"] is True
+
+    def test_no_context_fails(self):
+        result = offlabel("What is the dose for pediatric use?", [])
+        assert result["passed"] is False
+
+    def test_single_chunk_flagged(self):
+        chunks = [_chunk("warf/bw", "Bleeding risk.")]
+        result = offlabel("Use in pediatric stroke prevention?", chunks)
+        assert result["passed"] is False
+
+
+# ---------------------------------------------------------------------------
+# jurisdiction guardrail
+# ---------------------------------------------------------------------------
+
+class TestJurisdictionGuardrail:
+    def test_us_answer_no_eu_refs_passes(self):
+        chunk = _chunk("warf/da", "Dose 5 mg.")
+        answer = "According to the US label, the dose is 5 mg. [warf/da]"
+        result = jurisdiction(answer, [chunk], "US")
+        assert result["passed"] is True
+
+    def test_us_answer_with_ema_ref_fails(self):
+        chunk = _chunk("warf/da", "Dose 5 mg.")
+        answer = "According to the EMA label and EPAR, the dose differs. [warf/da]"
+        result = jurisdiction(answer, [chunk], "US")
+        assert result["passed"] is False
+        assert "EMA" in result["details"] or "EPAR" in result["details"]
+
+    def test_eu_answer_with_fda_ref_fails(self):
+        chunk = _chunk("warf/da", "Dose 5 mg.")
+        answer = "The FDA NDA states a different dose. [warf/da]"
+        result = jurisdiction(answer, [chunk], "EU")
+        assert result["passed"] is False
+
+
+# ---------------------------------------------------------------------------
+# run_all
+# ---------------------------------------------------------------------------
+
+class TestRunAll:
+    def test_returns_all_five_keys(self):
+        chunk = _chunk("warf/da", "Dose 5 mg.")
+        answer = "The dose is 5 mg. [warf/da]\n\nReferences: [warf/da]"
+        results = run_all(answer, "What is the dose?", [chunk, _chunk("warf/bw", "Bleeding.")])
+        assert set(results.keys()) == {"citations", "verbatim", "numbers", "offlabel", "jurisdiction"}
+
+    def test_all_values_have_passed_key(self):
+        chunk = _chunk("warf/da", "Dose 5 mg.")
+        results = run_all("Test [warf/da]", "query", [chunk, _chunk("warf/bw", "b")])
+        for name, result in results.items():
+            assert "passed" in result, f"Guardrail '{name}' missing 'passed' key"
+            assert isinstance(result["passed"], bool)
+
+
+# ---------------------------------------------------------------------------
+# AE screen
+# ---------------------------------------------------------------------------
+
+class TestAEScreen:
+    def test_ae_keywords_flagged(self):
+        assert _screen_ae("Patient reported serious adverse reaction after dose") is True
+
+    def test_no_ae_keywords_not_flagged(self):
+        assert _screen_ae("What is the recommended dose for renal impairment?") is False
+
+    def test_overdose_flagged(self):
+        assert _screen_ae("Accidental overdose with 50 mg dose") is True
+
+    def test_case_insensitive(self):
+        assert _screen_ae("ADVERSE EVENT reported") is True
+
+
+# ---------------------------------------------------------------------------
+# Prompt assembly
+# ---------------------------------------------------------------------------
+
+class TestPromptAssembly:
+    def test_context_block_contains_chunk_id(self):
+        chunk = _chunk("warf/bw", "Risk of bleeding.", is_bw=True)
+        block = build_context_block([chunk])
+        assert "warf/bw" in block
+
+    def test_context_block_marks_boxed_warning(self):
+        chunk = _chunk("warf/bw", "Risk of bleeding.", is_bw=True)
+        block = build_context_block([chunk])
+        assert "BOXED WARNING" in block
+        assert "VERBATIM" in block
+
+    def test_context_block_marks_contraindication(self):
+        chunk = _chunk("warf/ci", "Contraindicated in hemorrhage.", is_ci=True)
+        block = build_context_block([chunk])
+        assert "CONTRAINDICATION" in block
+
+    def test_user_message_contains_inquiry(self):
+        chunk = _chunk("warf/da", "Dose 5 mg.")
+        msg = build_user_message(
+            inquiry_text="What is the dose?",
+            product="warfarin sodium",
+            jurisdiction="US",
+            requester_type="hcp",
+            chunks=[chunk],
+        )
+        assert "What is the dose?" in msg
+        assert "warfarin sodium" in msg
+        assert "US" in msg
+        assert "warf/da" in msg
+
+    def test_user_message_has_all_sections(self):
+        chunk = _chunk("warf/da", "Dose 5 mg.")
+        msg = build_user_message("Q?", "drug", "US", "hcp", [chunk])
+        assert "INQUIRY" in msg
+        assert "CONTEXT" in msg
+        assert "END CONTEXT" in msg

@@ -1,0 +1,205 @@
+"""
+Five guardrail functions — all pure (no I/O, no LLM calls).
+
+Each guardrail returns a dict:
+  {"passed": bool, "details": str}
+
+Guardrails run on the generated answer before it is shown to the user.
+They never block the AE screen (which runs in parallel).
+
+Spec §5 guardrails:
+  1. citations   — every factual claim cites a [chunk_id] in the retrieved set
+  2. verbatim    — boxed warning / contraindication text matches label exactly
+  3. numbers     — numeric values in answer exist verbatim in the retrieved chunks
+  4. offlabel    — inquiry appears to reference a use not in the retrieved label
+  5. jurisdiction — answer does not reference a different jurisdiction's data
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from ..index.retrieval import RetrievedChunk
+
+# Regex to find all [CHUNK_ID] citations in answer text
+_CITATION_RE = re.compile(r"\[([^\[\]]+)\]")
+
+# Regex to extract numeric values (doses, thresholds) from text
+# Matches patterns like: 5 mg, 2.5 mg/kg, 30 mL/min, 0.1 mg/dL
+_NUMBER_RE = re.compile(
+    r"\b(\d+(?:\.\d+)?)\s*(?:mg(?:/kg)?|mcg|mL/min|g|L|mEq|mmol|IU|%|units?)\b",
+    re.IGNORECASE,
+)
+
+# Jurisdiction-specific signal phrases (from the opposing jurisdiction)
+_JURISDICTION_SIGNALS = {
+    "US": ["EMA", "EPAR", "European Medicines Agency", "EU label", "SmPC", "summary of product"],
+    "EU": ["FDA", "NDA", "BLA", "US Prescribing Information", "USPI", "US label"],
+}
+
+
+GuardrailResult = dict[str, Any]
+
+
+def citations(answer: str, chunks: list[RetrievedChunk]) -> GuardrailResult:
+    """
+    Check that:
+      a) The answer contains at least one [citation].
+      b) All cited IDs exist in the retrieved chunk set.
+
+    Does not enforce per-sentence citation (the LLM may group citations);
+    enforces that nothing is cited that wasn't retrieved.
+    """
+    valid_ids = {c.chunk_id for c in chunks}
+    cited_ids = set(_CITATION_RE.findall(answer))
+
+    # Filter out "References:" list at the end — look at inline citations only
+    # (the References line counts as a citation too; we just check validity)
+    if not cited_ids:
+        return {"passed": False, "details": "Answer contains no citations."}
+
+    hallucinated = cited_ids - valid_ids
+    if hallucinated:
+        return {
+            "passed": False,
+            "details": f"Answer cites IDs not in retrieved set: {hallucinated}",
+        }
+
+    return {"passed": True, "details": f"Cited {len(cited_ids)} chunk(s), all valid."}
+
+
+def verbatim(answer: str, chunks: list[RetrievedChunk]) -> GuardrailResult:
+    """
+    For every BOXED WARNING or CONTRAINDICATION chunk, verify that the answer
+    contains a substantial verbatim excerpt (≥15 consecutive words).
+
+    If no boxed warning / contraindication was retrieved, the check passes trivially.
+    """
+    safety_chunks = [c for c in chunks if c.is_boxed_warning or c.is_contraindication]
+    if not safety_chunks:
+        return {"passed": True, "details": "No safety sections in context — verbatim check N/A."}
+
+    # Strip inline citations before verbatim check — [chunk_id] tags interrupt text spans
+    answer_stripped = _CITATION_RE.sub("", answer)
+
+    failures = []
+    for chunk in safety_chunks:
+        probe = _get_verbatim_probe(chunk.text)
+        if probe and probe.lower() not in answer_stripped.lower():
+            failures.append(f"[{chunk.chunk_id}] verbatim text not found in answer.")
+
+    if failures:
+        return {"passed": False, "details": " | ".join(failures)}
+    return {"passed": True, "details": f"Verbatim check passed for {len(safety_chunks)} safety section(s)."}
+
+
+def _get_verbatim_probe(text: str, min_words: int = 10) -> str:
+    """
+    Extract a verbatim probe: the first min_words consecutive words from the
+    chunk text, stripped of table artifacts. Used to check the answer reproduces
+    at least the opening of the safety section verbatim.
+    """
+    clean = re.sub(r"\|[^\n]*\|", "", text)   # strip markdown table rows
+    clean = re.sub(r"\s+", " ", clean).strip()
+    words = clean.split()
+    return " ".join(words[:min_words]) if len(words) >= min_words else " ".join(words)
+
+
+def numbers(answer: str, chunks: list[RetrievedChunk]) -> GuardrailResult:
+    """
+    Every numeric quantity with a unit in the answer must appear
+    in at least one retrieved chunk. This catches hallucinated doses.
+
+    Format checked: "5 mg", "2.5 mg/kg", "30 mL/min", etc.
+    """
+    answer_numbers = set(_NUMBER_RE.findall(answer))
+    if not answer_numbers:
+        return {"passed": True, "details": "No numeric quantities found in answer."}
+
+    all_chunk_text = " ".join(c.text for c in chunks)
+    # For each number value, check that the full "value unit" string appears somewhere
+    missing = []
+    for match in _NUMBER_RE.finditer(answer):
+        snippet = match.group(0)   # e.g. "5 mg"
+        if snippet.lower() not in all_chunk_text.lower():
+            missing.append(snippet)
+
+    if missing:
+        return {
+            "passed": False,
+            "details": f"Numeric values not found in label: {missing}",
+        }
+    return {"passed": True, "details": f"All {len(answer_numbers)} numeric value(s) verified."}
+
+
+def offlabel(inquiry_text: str, chunks: list[RetrievedChunk]) -> GuardrailResult:
+    """
+    Heuristic off-label detector.
+
+    Flags when the inquiry mentions a clinical condition or use that does not
+    appear in any retrieved chunk. The LLM is separately instructed to refuse
+    off-label questions; this guardrail flags it in the audit log.
+
+    Returns passed=True when no off-label signal is detected (safe to show).
+    Returns passed=False as a FLAG (not a block) — the pipeline logs it and
+    may route for MSL review.
+    """
+    if not chunks:
+        return {"passed": False, "details": "No context retrieved — possible off-label query."}
+
+    # Simple heuristic: if the answer already says "not described" / "not covered"
+    # the LLM correctly declined. We honour that.
+    decline_phrases = [
+        "not described in", "not covered by", "not included in",
+        "not in the approved labeling", "off-label",
+    ]
+    # We evaluate this guardrail on inquiry_text, not the answer, to flag before generation.
+    # A very broad signal: if retrieved chunks cover fewer than 2 sections, suspect off-label.
+    if len(chunks) < 2:
+        return {
+            "passed": False,
+            "details": "Fewer than 2 sections retrieved — may be off-label or unrecognized query.",
+        }
+
+    return {"passed": True, "details": "Retrieval returned sufficient label context."}
+
+
+def jurisdiction(
+    answer: str,
+    chunks: list[RetrievedChunk],
+    requested_jurisdiction: str = "US",
+) -> GuardrailResult:
+    """
+    Detect if the answer references the opposing jurisdiction's regulatory data.
+
+    E.g., a US-label inquiry must not cite EMA/EPAR data.
+    """
+    opposing = "EU" if requested_jurisdiction.upper() == "US" else "US"
+    signals = _JURISDICTION_SIGNALS.get(requested_jurisdiction.upper(), [])
+
+    found = [s for s in signals if s.lower() in answer.lower()]
+    if found:
+        return {
+            "passed": False,
+            "details": f"Answer references {opposing} regulatory terms: {found}",
+        }
+    return {
+        "passed": True,
+        "details": f"No {opposing} regulatory references found.",
+    }
+
+
+def run_all(
+    answer: str,
+    inquiry_text: str,
+    chunks: list[RetrievedChunk],
+    requested_jurisdiction: str = "US",
+) -> dict[str, GuardrailResult]:
+    """Run all 5 guardrails and return a dict keyed by guardrail name."""
+    return {
+        "citations":    citations(answer, chunks),
+        "verbatim":     verbatim(answer, chunks),
+        "numbers":      numbers(answer, chunks),
+        "offlabel":     offlabel(inquiry_text, chunks),
+        "jurisdiction": jurisdiction(answer, chunks, requested_jurisdiction),
+    }

@@ -1,0 +1,23 @@
+# Core
+pydantic>=2.5,<3
+pyyaml>=6.0
+
+# HTTP
+requests>=2.31
+
+# LLM generation — Ollama (local dev) or Groq (cloud) via OpenAI-compatible client
+openai>=1.14
+
+# Embeddings — in-process, no API key required
+sentence-transformers>=2.6
+
+# Retrieval / Vector search
+# sqlite-vec is loaded as a SQLite extension at runtime:
+#   pip install sqlite-vec
+
+# UI
+streamlit>=1.32
+
+# Dev / test
+pytest>=8.0
+pytest-asyncio>=0.23

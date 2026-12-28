@@ -1,0 +1,98 @@
+drugs:
+  - name: warfarin
+    generic_name: warfarin sodium
+    brand_names: [Jantoven, Coumadin]
+    nda: "NDA017702"
+    reason: >
+      Boxed warning (severe bleeding risk); narrow therapeutic index; extensive CYP2C9/1A2/3A4
+      drug interactions; special populations (elderly, hepatic impairment). High-volume inquiry
+      driver. Jantoven is the reference-listed NDA product used as corpus source.
+    criteria: [boxed_warning, many_interactions, special_populations]
+
+  - name: metformin
+    generic_name: metformin hydrochloride
+    brand_names: [Glucophage, Glucophage XR]
+    nda: "NDA020357"
+    reason: >
+      Renal dose adjustment based on CrCl thresholds — direct match for the spec example query
+      ('dose adjustment at CrCl 25 mL/min'). Lactic acidosis warning (boxed). Most widely
+      prescribed antidiabetic agent worldwide.
+    criteria: [renal_adjustment, boxed_warning]
+
+  - name: adalimumab
+    generic_name: adalimumab
+    brand_names: [Humira]
+    bla: "BLA125057"
+    reason: >
+      Biologic (anti-TNF-alpha monoclonal antibody). Notable US/EU label differences in approved
+      indications and dosing intervals. Boxed warning for serious infections and malignancy.
+    criteria: [biologic, us_eu_difference, boxed_warning]
+
+  - name: apixaban
+    generic_name: apixaban
+    brand_names: [Eliquis]
+    nda: "NDA202155"
+    reason: >
+      Recent US label changes (atrial fibrillation, VTE treatment indications updated).
+      US/EU differences in special population dosing guidance for renal impairment.
+      Important CYP3A4/P-gp drug interactions.
+    criteria: [recent_label_change, us_eu_difference, many_interactions]
+
+  - name: tacrolimus
+    generic_name: tacrolimus
+    brand_names: [Prograf]
+    nda: "NDA050709"
+    reason: >
+      Strong CYP3A4 inhibitor interactions — direct match for the spec example query ('strong
+      CYP3A4 inhibitor'). Narrow therapeutic index. Both renal and hepatic dose adjustments.
+      Organ transplant populations with complex drug regimens.
+    criteria: [many_interactions, renal_adjustment, hepatic_adjustment, special_populations]
+
+  - name: methotrexate
+    generic_name: methotrexate
+    brand_names: [Trexall, Otrexup]
+    nda: "NDA008085"
+    reason: >
+      Multiple boxed warnings (hepatotoxicity, teratogenicity, pulmonary toxicity,
+      immunosuppression). Renal and hepatic dose adjustments. Dual use in oncology and
+      rheumatology creates frequent on-label vs off-label questions.
+    criteria: [boxed_warning, renal_adjustment, hepatic_adjustment, special_populations]
+
+  - name: atorvastatin
+    generic_name: atorvastatin calcium
+    brand_names: [Lipitor]
+    nda: "NDA020702"
+    reason: >
+      Extensive CYP3A4 drug interactions (many co-prescribed medications). Hepatic
+      contraindication. Special populations: pregnancy (boxed teratogenicity), Asian patients
+      (lower starting dose). High-volume prescription volume drives inquiry load.
+    criteria: [many_interactions, special_populations]
+
+  - name: lisinopril
+    generic_name: lisinopril
+    brand_names: [Prinivil, Zestril]
+    nda: "NDA019777"
+    reason: >
+      Renal dose adjustment required at CrCl thresholds. Boxed warning for pregnancy
+      (fetal toxicity). Special populations: heart failure, post-MI, diabetic nephropathy.
+    criteria: [boxed_warning, renal_adjustment, special_populations]
+
+  - name: pembrolizumab
+    generic_name: pembrolizumab
+    brand_names: [Keytruda]
+    bla: "BLA125514"
+    reason: >
+      Biologic (PD-1 inhibitor). Rapidly expanding label with new tumor types approved
+      frequently — ideal 'recent label change' drug. US/EU differ in approved indications.
+      Complex immune-related adverse event (irAE) profile drives AE-screen test cases.
+    criteria: [biologic, recent_label_change, us_eu_difference, special_populations]
+
+  - name: sildenafil
+    generic_name: sildenafil citrate
+    brand_names: [Revatio, Viagra]
+    nda: "NDA021845"
+    reason: >
+      Notable US/EU label difference: Revatio (PAH) and Viagra (ED) have distinct label
+      sections in the US but are covered differently in EMA EPARs. CYP3A4 interactions.
+      Hepatic and renal dose adjustments. Frequent off-label use questions.
+    criteria: [us_eu_difference, many_interactions, special_populations]
