@@ -388,7 +388,7 @@ def _load_pipeline():
             # Trigger backend detection early to catch config errors
             gen_client._get_client()
         except RuntimeError:
-            return None, None, True   # no generation backend available → demo mode
+            return None, None, True, "none"  # no generation backend → demo mode
 
         store = Store(db_path)
         store.connect(load_vec=True)
@@ -602,11 +602,13 @@ if is_demo:
     st.markdown("""
     <div class="demo-banner">
       🔌 &nbsp; <strong>Demo mode</strong> — no generation backend available.
-      Set <code>GROQ_API_KEY</code> in <code>.streamlit/secrets.toml</code> for live generation,
-      or start Ollama locally and pull <code>mistral</code>.
+      Set <code>HF_TOKEN</code> or <code>GROQ_API_KEY</code> in Streamlit Secrets for live generation.
       Responses shown are from the pre-built golden Q&A set.
     </div>
     """, unsafe_allow_html=True)
+    if st.button("🔄 Reload pipeline", help="Clear cached pipeline and retry backend detection"):
+        _load_pipeline.clear()
+        st.rerun()
 elif gen_backend in ("Groq", "HF"):
     label = "Groq" if gen_backend == "Groq" else "HuggingFace Inference API"
     st.markdown(f"""
