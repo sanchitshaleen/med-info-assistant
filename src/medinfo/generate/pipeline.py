@@ -21,7 +21,7 @@ from ..index.embed import EmbeddingClient
 from ..index.retrieval import HybridRetriever, RetrievedChunk
 from ..index.store import Store
 from ..models import AuditRecord, Inquiry
-from .guardrails import run_all as run_guardrails
+from .guardrails import run_all as run_guardrails, topic_relevance as _topic_guard
 from .llm import GenerationClient
 from .prompt import build_user_message, load_system_prompt
 
@@ -98,12 +98,38 @@ class MedInfoPipeline:
         """
         ts_received = datetime.now(timezone.utc)
         inquiry_id = inquiry.inquiry_id or str(uuid.uuid4())
+        product = getattr(inquiry, "product", "")
+        jurisdiction_val = getattr(inquiry, "jurisdiction", "US")
+
+        # 0. Topic gate — refuse off-topic queries before retrieval or LLM call
+        topic_check = _topic_guard(inquiry.text, drug_name=product)
+        if not topic_check["passed"]:
+            logger.info("Off-topic query blocked for inquiry %s: %s", inquiry_id, inquiry.text[:80])
+            canned = (
+                f"I can only answer medical information questions about "
+                f"{product or 'the specified drug'} based on its approved labeling."
+            )
+            guardrail_results = {
+                "citations":       {"passed": False, "details": "No answer generated — off-topic query."},
+                "verbatim":        {"passed": True,  "details": "N/A"},
+                "numbers":         {"passed": True,  "details": "N/A"},
+                "offlabel":        {"passed": True,  "details": "N/A"},
+                "jurisdiction":    {"passed": True,  "details": "N/A"},
+                "topic_relevance": topic_check,
+            }
+            return AnswerResult(
+                inquiry_id=inquiry_id,
+                answer=canned,
+                chunks=[],
+                guardrail_results=guardrail_results,
+                ae_flagged=False,
+            )
 
         # 1. Retrieve
         chunks = self.retriever.retrieve(
             inquiry.text,
-            product=inquiry.product if hasattr(inquiry, "product") else "",
-            jurisdiction=inquiry.jurisdiction if hasattr(inquiry, "jurisdiction") else "US",
+            product=product,
+            jurisdiction=jurisdiction_val,
         )
         if not chunks:
             logger.warning("No chunks retrieved for inquiry %s", inquiry_id)
@@ -114,8 +140,8 @@ class MedInfoPipeline:
         # 3. Generate
         user_msg = build_user_message(
             inquiry_text=inquiry.text,
-            product=getattr(inquiry, "product", ""),
-            jurisdiction=getattr(inquiry, "jurisdiction", "US"),
+            product=product,
+            jurisdiction=jurisdiction_val,
             requester_type=inquiry.requester_type.value if hasattr(inquiry.requester_type, "value") else str(inquiry.requester_type),
             chunks=chunks,
         )
@@ -126,7 +152,8 @@ class MedInfoPipeline:
             answer=raw_answer,
             inquiry_text=inquiry.text,
             chunks=chunks,
-            requested_jurisdiction=getattr(inquiry, "jurisdiction", "US"),
+            requested_jurisdiction=jurisdiction_val,
+            drug_name=product,
         )
 
         # 5. Collect AE result (non-blocking: use future.result() with timeout)

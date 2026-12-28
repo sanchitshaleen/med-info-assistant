@@ -23,6 +23,7 @@ from medinfo.generate.guardrails import (
     numbers,
     offlabel,
     run_all,
+    topic_relevance,
     verbatim,
 )
 from medinfo.generate.pipeline import _screen_ae
@@ -208,18 +209,54 @@ class TestJurisdictionGuardrail:
 # ---------------------------------------------------------------------------
 
 class TestRunAll:
-    def test_returns_all_five_keys(self):
+    def test_returns_all_six_keys(self):
         chunk = _chunk("warf/da", "Dose 5 mg.")
         answer = "The dose is 5 mg. [warf/da]\n\nReferences: [warf/da]"
         results = run_all(answer, "What is the dose?", [chunk, _chunk("warf/bw", "Bleeding.")])
-        assert set(results.keys()) == {"citations", "verbatim", "numbers", "offlabel", "jurisdiction"}
+        assert set(results.keys()) == {
+            "citations", "verbatim", "numbers", "offlabel", "jurisdiction", "topic_relevance"
+        }
 
     def test_all_values_have_passed_key(self):
         chunk = _chunk("warf/da", "Dose 5 mg.")
-        results = run_all("Test [warf/da]", "query", [chunk, _chunk("warf/bw", "b")])
+        results = run_all("Test [warf/da]", "What is the dose?", [chunk, _chunk("warf/bw", "b")])
         for name, result in results.items():
             assert "passed" in result, f"Guardrail '{name}' missing 'passed' key"
             assert isinstance(result["passed"], bool)
+
+
+# ---------------------------------------------------------------------------
+# topic_relevance guardrail
+# ---------------------------------------------------------------------------
+
+class TestTopicRelevance:
+    def test_weather_query_fails(self):
+        result = topic_relevance("What is the weather today?", "warfarin sodium")
+        assert result["passed"] is False
+
+    def test_coding_query_fails(self):
+        result = topic_relevance("Write me a Python function to sort a list", "apixaban")
+        assert result["passed"] is False
+
+    def test_sports_query_fails(self):
+        result = topic_relevance("Who won the football match last night?", "tacrolimus")
+        assert result["passed"] is False
+
+    def test_drug_name_in_query_passes(self):
+        result = topic_relevance("What are the contraindications for warfarin?", "warfarin sodium")
+        assert result["passed"] is True
+
+    def test_medical_keyword_passes(self):
+        result = topic_relevance("What is the recommended dosage?", "metformin hydrochloride")
+        assert result["passed"] is True
+
+    def test_dose_keyword_passes(self):
+        result = topic_relevance("What dose adjustment is needed for renal impairment?", "apixaban")
+        assert result["passed"] is True
+
+    def test_empty_query_fails(self):
+        result = topic_relevance("", "warfarin sodium")
+        assert result["passed"] is False
 
 
 # ---------------------------------------------------------------------------

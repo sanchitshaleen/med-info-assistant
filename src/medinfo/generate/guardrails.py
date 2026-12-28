@@ -1,5 +1,5 @@
 """
-Five guardrail functions — all pure (no I/O, no LLM calls).
+Six guardrail functions — all pure (no I/O, no LLM calls).
 
 Each guardrail returns a dict:
   {"passed": bool, "details": str}
@@ -8,11 +8,12 @@ Guardrails run on the generated answer before it is shown to the user.
 They never block the AE screen (which runs in parallel).
 
 Spec §5 guardrails:
-  1. citations   — every factual claim cites a [chunk_id] in the retrieved set
-  2. verbatim    — boxed warning / contraindication text matches label exactly
-  3. numbers     — numeric values in answer exist verbatim in the retrieved chunks
-  4. offlabel    — inquiry appears to reference a use not in the retrieved label
-  5. jurisdiction — answer does not reference a different jurisdiction's data
+  1. citations      — every factual claim cites a [chunk_id] in the retrieved set
+  2. verbatim       — boxed warning / contraindication text matches label exactly
+  3. numbers        — numeric values in answer exist verbatim in the retrieved chunks
+  4. offlabel       — inquiry appears to reference a use not in the retrieved label
+  5. jurisdiction   — answer does not reference a different jurisdiction's data
+  6. topic_relevance — query is about medical/drug information (pre-LLM input check)
 """
 from __future__ import annotations
 
@@ -39,6 +40,23 @@ _JURISDICTION_SIGNALS = {
 
 
 GuardrailResult = dict[str, Any]
+
+# Medical/drug keywords — a query containing ANY of these is considered on-topic.
+# Intentionally broad to minimise false positives on legitimate clinical questions.
+_MEDICAL_KEYWORDS = frozenset([
+    # drug / pharmacology
+    "drug", "medication", "medicine", "dose", "dosing", "dosage", "mg", "mcg",
+    "tablet", "capsule", "injection", "infusion", "oral", "topical", "inhale",
+    # clinical
+    "indication", "contraindication", "warning", "precaution", "interaction",
+    "adverse", "side effect", "toxicity", "overdose", "renal", "hepatic",
+    "pregnancy", "lactation", "pediatric", "geriatric", "monitor",
+    "efficacy", "pharmacokinetic", "metabolism", "clearance", "half-life",
+    "plasma", "protein binding", "bioavailability", "absorption",
+    # actions
+    "treat", "therapy", "treatment", "prophylaxis", "prevent", "inhibit",
+    "reduce", "increase", "adjust", "discontinue", "titrate",
+])
 
 
 def citations(answer: str, chunks: list[RetrievedChunk]) -> GuardrailResult:
@@ -189,17 +207,51 @@ def jurisdiction(
     }
 
 
+def topic_relevance(inquiry_text: str, drug_name: str = "") -> GuardrailResult:
+    """
+    Pre-LLM input check: verify the query is about medical/drug information.
+
+    Passes when the query mentions the drug name OR contains a medical keyword.
+    Fails for clearly off-topic queries (weather, sports, coding, etc.) that
+    would cause the LLM to generate a nonsense medical response.
+
+    This guardrail is also used as a pipeline early-exit gate — if it fails,
+    the pipeline returns a canned refusal without calling the LLM.
+    """
+    text_lower = inquiry_text.lower()
+    drug_lower = drug_name.lower()
+
+    # Pass if drug name is mentioned (even a partial match for multi-word names)
+    if drug_lower and any(word in text_lower for word in drug_lower.split()):
+        return {"passed": True, "details": "Query mentions the drug name."}
+
+    # Pass if any medical keyword is present
+    for kw in _MEDICAL_KEYWORDS:
+        if kw in text_lower:
+            return {"passed": True, "details": f"Medical keyword detected: '{kw}'."}
+
+    return {
+        "passed": False,
+        "details": (
+            "Query does not appear to be about medical information. "
+            "No drug name or medical keywords found."
+        ),
+    }
+
+
 def run_all(
     answer: str,
     inquiry_text: str,
     chunks: list[RetrievedChunk],
     requested_jurisdiction: str = "US",
+    drug_name: str = "",
 ) -> dict[str, GuardrailResult]:
-    """Run all 5 guardrails and return a dict keyed by guardrail name."""
+    """Run all 6 guardrails and return a dict keyed by guardrail name."""
     return {
-        "citations":    citations(answer, chunks),
-        "verbatim":     verbatim(answer, chunks),
-        "numbers":      numbers(answer, chunks),
-        "offlabel":     offlabel(inquiry_text, chunks),
-        "jurisdiction": jurisdiction(answer, chunks, requested_jurisdiction),
+        "citations":       citations(answer, chunks),
+        "verbatim":        verbatim(answer, chunks),
+        "numbers":         numbers(answer, chunks),
+        "offlabel":        offlabel(inquiry_text, chunks),
+        "jurisdiction":    jurisdiction(answer, chunks, requested_jurisdiction),
+        "topic_relevance": topic_relevance(inquiry_text, drug_name),
     }
