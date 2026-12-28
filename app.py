@@ -417,6 +417,23 @@ def _load_golden() -> list[dict]:
 
 def _demo_answer(product: str, question: str) -> dict:
     """Return a mock answer from the golden set, or a canned response."""
+    from medinfo.generate.guardrails import topic_relevance
+    if not topic_relevance(question, product).passed:
+        refusal = f"I can only answer medical information questions about {product} based on its approved labeling."
+        return {
+            "answer": refusal,
+            "chunks": [],
+            "guardrail_results": {
+                "citations":       {"passed": True,  "details": "N/A — query blocked before retrieval."},
+                "verbatim":        {"passed": True,  "details": "N/A — query blocked before retrieval."},
+                "numbers":         {"passed": True,  "details": "N/A — query blocked before retrieval."},
+                "offlabel":        {"passed": True,  "details": "N/A — query blocked before retrieval."},
+                "jurisdiction":    {"passed": True,  "details": "N/A — query blocked before retrieval."},
+                "topic_relevance": {"passed": False, "details": "Query is not related to medical information about this drug."},
+            },
+            "ae_flagged": False,
+        }
+
     golden = _load_golden()
     best = next(
         (q for q in golden if q["product"] == product and
@@ -453,11 +470,12 @@ def _demo_answer(product: str, question: str) -> dict:
         "answer": answer,
         "chunks": chunks_preview,
         "guardrail_results": {
-            "citations":    {"passed": True,  "details": "Demo — citations present."},
-            "verbatim":     {"passed": True,  "details": "Demo — no safety sections."},
-            "numbers":      {"passed": True,  "details": "Demo — no numeric values."},
-            "offlabel":     {"passed": True,  "details": "Demo — sufficient context."},
-            "jurisdiction": {"passed": True,  "details": "Demo — no cross-jurisdiction refs."},
+            "citations":       {"passed": True, "details": "Demo — citations present."},
+            "verbatim":        {"passed": True, "details": "Demo — no safety sections."},
+            "numbers":         {"passed": True, "details": "Demo — no numeric values."},
+            "offlabel":        {"passed": True, "details": "Demo — sufficient context."},
+            "jurisdiction":    {"passed": True, "details": "Demo — no cross-jurisdiction refs."},
+            "topic_relevance": {"passed": True, "details": "Demo — medical query confirmed."},
         },
         "ae_flagged": any(kw in question.lower() for kw in
                          ["adverse", "reaction", "death", "serious", "overdose", "toxicity"]),
