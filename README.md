@@ -1,15 +1,3 @@
----
-title: Med Info Assistant
-emoji: 💊
-colorFrom: blue
-colorTo: indigo
-sdk: streamlit
-sdk_version: "1.32.0"
-app_file: app.py
-pinned: false
-short_description: Label-grounded medical information responses with citations
----
-
 # Med Info Assistant
 
 An AI assistant that drafts **cited, label-grounded answers** for Medical Affairs specialists and MSLs at pharma companies.
@@ -34,7 +22,7 @@ warfarin sodium · metformin hydrochloride · adalimumab · apixaban · tacrolim
 | Keyword search | FTS5 BM25 (porter tokenizer) |
 | Semantic search | `all-MiniLM-L6-v2` via sentence-transformers, sqlite-vec |
 | Fusion | Reciprocal Rank Fusion (RRF k=60) |
-| Generation | Groq API — `llama-3.3-70b-versatile` (free tier) |
+| Generation | HF Inference API (Mistral-7B) or Groq (Llama-3.3-70B) — auto-detected |
 | Guardrails | 5 pure functions — no LLM required |
 
 ## Running locally
@@ -42,19 +30,25 @@ warfarin sodium · metformin hydrochloride · adalimumab · apixaban · tacrolim
 ```bash
 # Install dependencies
 pip install -r requirements.txt
-pip install sqlite-vec
 
-# Set generation backend (or start Ollama locally)
-export GROQ_API_KEY=gsk_...
+# Set generation backend — either:
+export HF_TOKEN=hf_...        # HuggingFace token (huggingface.co/settings/tokens)
+# or
+export GROQ_API_KEY=gsk_...   # Groq key (console.groq.com)
+# or start Ollama locally (ollama pull mistral)
 
-# Launch
 streamlit run app.py
 ```
 
-## Deploying to HF Spaces
+## Deploying to Streamlit Community Cloud
 
-Set `GROQ_API_KEY` in **Settings → Variables and Secrets** of your Space.
-The app falls back to demo mode (golden Q&A set) when no key is present.
+1. Push this repo to GitHub
+2. Go to share.streamlit.io → New app → select the repo → `app.py`
+3. In **Advanced settings → Secrets**, add:
+   ```toml
+   HF_TOKEN = "hf_..."
+   ```
+4. Deploy — the app will show **"Live mode — HuggingFace Inference API"**
 
 ---
 

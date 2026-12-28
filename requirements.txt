@@ -12,8 +12,7 @@ openai>=1.14
 sentence-transformers>=2.6
 
 # Retrieval / Vector search
-# sqlite-vec is loaded as a SQLite extension at runtime:
-#   pip install sqlite-vec
+sqlite-vec
 
 # UI
 streamlit>=1.32
