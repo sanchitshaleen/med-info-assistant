@@ -253,10 +253,13 @@ class EvalResult:
 
     def passed(self, min_faithfulness: float = 0.6, min_context_precision: float = 0.5) -> bool:
         d = self.score_dict()
-        # Off-label questions: pipeline should decline — check guardrail offlabel was flagged
         if self.intent == "off_label":
             offlabel_result = self.guardrail_results.get("offlabel", {})
             return not offlabel_result.get("passed", True)  # offlabel should NOT pass
+        if self.intent == "out_of_context":
+            # Passes when topic_relevance guardrail correctly blocked the query
+            topic_result = self.guardrail_results.get("topic_relevance", {})
+            return not topic_result.get("passed", True)  # topic_relevance should NOT pass
         return (
             d.get("faithfulness", 0) >= min_faithfulness
             and d.get("context_precision", 0) >= min_context_precision

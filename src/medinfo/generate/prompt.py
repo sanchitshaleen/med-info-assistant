@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..index.retrieval import RetrievedChunk
 
-_PROMPTS_DIR = Path(__file__).parents[4] / "prompts"
+_PROMPTS_DIR = Path(__file__).parents[3] / "prompts"
 
 
 def load_system_prompt(version: str = "1.0.0") -> str:

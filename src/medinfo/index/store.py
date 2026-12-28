@@ -246,6 +246,16 @@ class Store:
             (doc_id,),
         ).fetchall()
 
+    @staticmethod
+    def _sanitize_fts(query: str) -> str:
+        """Strip characters that FTS5 interprets as query syntax."""
+        import re as _re
+        # Remove FTS5 special chars: ? / ( ) " * ^ - : .
+        clean = _re.sub(r'[?/()"*^:\-.]', ' ', query)
+        # Collapse whitespace and drop empty tokens
+        tokens = [t for t in clean.split() if t]
+        return ' '.join(tokens) if tokens else "the"
+
     def keyword_search(
         self,
         query: str,
@@ -257,6 +267,7 @@ class Store:
         FTS5 keyword search filtered by product + jurisdiction + current status.
         Filters are applied in the SQL query (never in the prompt).
         """
+        query = self._sanitize_fts(query)
         return self.conn.execute(
             """
             SELECT c.chunk_id, c.doc_id, c.section_code, c.section_title, c.text,

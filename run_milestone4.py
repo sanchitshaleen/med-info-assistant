@@ -25,10 +25,27 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))
 from medinfo.eval.runner import GOLDEN_PATH, print_report, run_evaluation
 from medinfo.generate.llm import EvalClient, GenerationClient
 from medinfo.generate.pipeline import MedInfoPipeline
-from medinfo.index.embed import EmbeddingClient
+from medinfo.index.embed import get_embedding_client
 from medinfo.index.store import Store
 
 DB_PATH = "data/medinfo.db"
+
+
+class _StubGenerationClient:
+    """Returns a template answer from retrieved chunks with no API call.
+    Used for --heuristic-only mode so the eval runs fully offline.
+    """
+    def generate(self, system_prompt: str, user_message: str) -> str:
+        # Extract chunk IDs from the CONTEXT block in user_message
+        import re
+        ids = re.findall(r'---\s+\[([^\]]+)\]', user_message)
+        lines = []
+        for cid in ids[:3]:
+            lines.append(f"Based on the approved labeling: see [{cid}].")
+        lines.append(f"\nReferences: " + " ".join(f"[{c}]" for c in ids[:3]))
+        return "\n".join(lines) if lines else "No relevant label sections found."
+
+    def close(self): pass
 
 
 def main() -> None:
@@ -43,14 +60,14 @@ def main() -> None:
                         help="Skip LLM grading (no Ollama required)")
     parser.add_argument("--limit", type=int, default=None,
                         help="Max questions to evaluate")
-    parser.add_argument("--intent", choices=["on_label", "off_label"],
+    parser.add_argument("--intent", choices=["on_label", "off_label", "out_of_context"],
                         default=None, help="Filter by intent")
     parser.add_argument("--golden", default=str(GOLDEN_PATH),
                         help="Path to golden_qa.yaml")
     args = parser.parse_args()
 
-    embed_client = EmbeddingClient()
-    gen_client = GenerationClient()
+    embed_client = get_embedding_client()
+    gen_client = _StubGenerationClient() if args.heuristic_only else GenerationClient()
     eval_client = None if args.heuristic_only else EvalClient()
 
     with Store(args.db) as store:
