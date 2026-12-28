@@ -418,7 +418,7 @@ def _load_golden() -> list[dict]:
 def _demo_answer(product: str, question: str) -> dict:
     """Return a mock answer from the golden set, or a canned response."""
     from medinfo.generate.guardrails import topic_relevance
-    if not topic_relevance(question, product).passed:
+    if not topic_relevance(question, product)["passed"]:
         refusal = f"I can only answer medical information questions about {product} based on its approved labeling."
         return {
             "answer": refusal,
