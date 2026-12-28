@@ -395,8 +395,9 @@ def _load_pipeline():
         pipeline = MedInfoPipeline(store, embed_client, gen_client)
 
         # Surface which backend is in use
+        from medinfo.generate.llm import _hf_token
         groq_key = _groq_api_key()
-        backend = "Groq" if groq_key else "Ollama"
+        backend = "Groq" if groq_key else ("HF" if _hf_token() else "Ollama")
         return pipeline, embed_client, False, backend
     except Exception as exc:
         st.error(f"Pipeline init failed: {exc}")
@@ -588,11 +589,12 @@ if is_demo:
       Responses shown are from the pre-built golden Q&A set.
     </div>
     """, unsafe_allow_html=True)
-elif gen_backend == "Groq":
-    st.markdown("""
+elif gen_backend in ("Groq", "HF"):
+    label = "Groq" if gen_backend == "Groq" else "HuggingFace Inference API"
+    st.markdown(f"""
     <div class="demo-banner" style="background:#f0fdf4;border-color:#86efac;color:#14532d;">
-      ☁️ &nbsp; <strong>Live mode — Groq</strong> — answers generated in real-time
-      using label-grounded retrieval + Groq LLM API.
+      ☁️ &nbsp; <strong>Live mode — {label}</strong> — answers generated in real-time
+      using label-grounded retrieval.
     </div>
     """, unsafe_allow_html=True)
 

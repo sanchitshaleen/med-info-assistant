@@ -2,11 +2,12 @@
 LLM generation client — auto-detects the available backend.
 
 Backend priority:
-  1. Groq  — if GROQ_API_KEY is set in the environment (or Streamlit secrets).
-             Free-tier models: llama-3.3-70b-versatile (default), mixtral-8x7b-32768.
-             Works on Streamlit Community Cloud with no local services.
-  2. Ollama — if Groq key is absent and Ollama is reachable at localhost:11434.
-             Developer laptop path; uses mistral model by default.
+  1. Groq       — if GROQ_API_KEY is set (env or Streamlit secrets).
+                  Free-tier; llama-3.3-70b-versatile.
+  2. HF Inference API — if HF_TOKEN is set (env or Streamlit secrets).
+                  Free-tier; mistralai/Mistral-7B-Instruct-v0.3.
+                  Token from huggingface.co/settings/tokens (read scope).
+  3. Ollama     — if Ollama is reachable at localhost:11434 (local dev).
 
 The eval/grading client (EvalClient) is Ollama-only: evaluation is a dev-time
 activity that never runs in the cloud UI.
@@ -28,19 +29,31 @@ OLLAMA_BASE_URL = "http://localhost:11434/v1"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 GROQ_MODEL = "llama-3.3-70b-versatile"
 
+# HuggingFace Inference API defaults (OpenAI-compatible serverless endpoint)
+HF_BASE_URL = "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.3/v1"
+HF_MODEL = "mistralai/Mistral-7B-Instruct-v0.3"
+
 _RETRY_ATTEMPTS = 3
 
 
-def _groq_api_key() -> str | None:
-    """Return the Groq API key from env or Streamlit secrets, or None."""
-    key = os.environ.get("GROQ_API_KEY", "").strip()
-    if key:
-        return key
+def _get_secret(name: str) -> str | None:
+    """Read a key from env first, then Streamlit secrets."""
+    value = os.environ.get(name, "").strip()
+    if value:
+        return value
     try:
         import streamlit as st
-        return st.secrets.get("GROQ_API_KEY", "").strip() or None
+        return st.secrets.get(name, "").strip() or None
     except Exception:
         return None
+
+
+def _groq_api_key() -> str | None:
+    return _get_secret("GROQ_API_KEY")
+
+
+def _hf_token() -> str | None:
+    return _get_secret("HF_TOKEN")
 
 
 def _check_ollama() -> None:
@@ -56,7 +69,8 @@ def _check_ollama() -> None:
         raise RuntimeError(
             "No generation backend available.\n"
             "Option A — set GROQ_API_KEY in your environment or .streamlit/secrets.toml\n"
-            "Option B — start Ollama:  open /Applications/Ollama.app\n"
+            "Option B — set HF_TOKEN (from huggingface.co/settings/tokens)\n"
+            "Option C — start Ollama:  open /Applications/Ollama.app\n"
             "           then pull:     ollama pull mistral"
         )
 
@@ -99,11 +113,17 @@ class GenerationClient:
                 self.model = self._explicit_model or GENERATION_MODEL
             else:
                 groq_key = _groq_api_key()
+                hf_tok = _hf_token()
                 if groq_key:
                     url = GROQ_BASE_URL
                     key = groq_key
                     self.model = self._explicit_model or GROQ_MODEL
                     logger.info("GenerationClient: using Groq (%s)", self.model)
+                elif hf_tok:
+                    url = HF_BASE_URL
+                    key = hf_tok
+                    self.model = self._explicit_model or HF_MODEL
+                    logger.info("GenerationClient: using HF Inference API (%s)", self.model)
                 else:
                     _check_ollama()
                     url = OLLAMA_BASE_URL
