@@ -237,7 +237,7 @@ class TestEvalResultPassed:
 class TestGoldenSetLoading:
     def test_loads_all_questions(self):
         questions = load_golden()
-        assert len(questions) >= 20, "Golden set must have at least 20 questions"
+        assert len(questions) >= 25, "Golden set must have at least 25 questions"
 
     def test_question_has_required_fields(self):
         questions = load_golden()
@@ -253,6 +253,15 @@ class TestGoldenSetLoading:
         intents = {q["intent"] for q in questions}
         assert "on_label" in intents
         assert "off_label" in intents
+
+    def test_has_out_of_context_examples(self):
+        questions = load_golden()
+        ooc = [q for q in questions if q["intent"] == "out_of_context"]
+        assert len(ooc) >= 5, "Golden set must have at least 5 out-of-context examples"
+        ooc_tags = [tag for q in ooc for tag in q.get("tags", [])]
+        assert "weather" in ooc_tags, "Missing weather out-of-context example"
+        assert "sports" in ooc_tags, "Missing sports out-of-context example"
+        assert "coding" in ooc_tags, "Missing coding out-of-context example"
 
     def test_all_products_covered(self):
         questions = load_golden()
