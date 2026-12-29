@@ -639,46 +639,54 @@ col_form, col_results = st.columns([1, 2], gap="large")
 drugs = _load_drug_list()
 brand_map = _load_brand_map()
 
+# ── Session-state initialisation (first load only) ───────────────────────────
+if "_question_input" not in st.session_state:
+    st.session_state["_question_input"] = ""
+if "drug_multiselect" not in st.session_state:
+    st.session_state["drug_multiselect"] = []
+
+
+def _on_question_change() -> None:
+    """Auto-populate drug multiselect whenever the question textarea changes."""
+    from medinfo.index.product_detect import detect_products as _detect
+    q = st.session_state.get("_question_input", "")
+    st.session_state["drug_multiselect"] = _detect(q, drugs, brand_map) if q.strip() else []
+
+
 with col_form:
     st.markdown('<div class="section-label">Inquiry</div>', unsafe_allow_html=True)
 
     with st.container():
-        # Question first — drives auto-detect
+        # Question — on_change auto-populates the drug field
         question = st.text_area(
             "Medical information question",
-            value=st.session_state.pop("_prefill_q", ""),
+            key="_question_input",
+            on_change=_on_question_change,
             height=130,
             placeholder=(
-                "e.g. Compare tacrolimus and cyclosporine nephrotoxicity, "
+                "e.g. Compare tacrolimus and warfarin bleeding risk, "
                 "or: What dose adjustment is needed for tacrolimus with a CYP3A4 inhibitor?"
             ),
         )
 
-        # Product selection — multiselect + auto-detect
+        # Drug field — blank by default, auto-filled from question
         col_prod, col_detect = st.columns([3, 1])
         with col_prod:
-            default_products = st.session_state.pop("_prefill_products", [drugs[0]])
             selected_products = st.multiselect(
-                "Drug(s)",
+                "Drug(s) — auto-filled from question",
                 options=drugs,
-                default=default_products,
-                help="Select one or more drugs. Use '🔍 Detect' to auto-fill from your question.",
+                key="drug_multiselect",
+                help="Detected from your question. Add or remove manually if needed.",
             )
         with col_detect:
             st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
-            if st.button("🔍 Detect", help="Auto-detect drugs mentioned in your question", use_container_width=True):
+            if st.button("🔍 Re-detect", help="Re-run drug detection (useful after pasting text)", use_container_width=True):
                 from medinfo.index.product_detect import detect_products as _detect
                 detected = _detect(question, drugs, brand_map)
-                if detected:
-                    st.session_state["_prefill_products"] = detected
-                    st.session_state["_prefill_q"] = question
-                    st.rerun()
-                else:
-                    st.warning("No known drugs detected in your question. Please select manually.")
-
-        # Fall back to first drug if nothing selected
-        if not selected_products:
-            selected_products = [drugs[0]]
+                st.session_state["drug_multiselect"] = detected
+                if not detected:
+                    st.warning("No known drugs detected. Please select manually.")
+                st.rerun()
 
         col_j, col_r = st.columns(2)
         with col_j:
@@ -690,37 +698,47 @@ with col_form:
                 index=0,
             )
 
-        submitted = st.button("Generate Response", use_container_width=True)
+        submitted = st.button(
+            "Generate Response",
+            use_container_width=True,
+            disabled=not question.strip(),
+        ) or st.session_state.pop("_auto_submit", False)
 
     # ── Quick-select example queries ──────────────────────────────────────
     st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<div class="section-label">Example queries</div>', unsafe_allow_html=True)
     examples = [
-        (["tacrolimus"],                              "What are the drug interactions with strong CYP3A4 inhibitors?"),
-        (["warfarin sodium"],                         "What is the boxed warning for bleeding risk?"),
-        (["metformin hydrochloride"],                 "What dose adjustment is needed for CrCl 25 mL/min?"),
-        (["tacrolimus", "apixaban"],                  "Compare CYP3A4 drug interactions for tacrolimus and apixaban."),
-        (["pembrolizumab"],                           "What immune-mediated adverse reactions require discontinuation?"),
+        (["tacrolimus"],              "What are the drug interactions with strong CYP3A4 inhibitors?"),
+        (["warfarin sodium"],         "What is the boxed warning for bleeding risk?"),
+        (["metformin hydrochloride"], "What dose adjustment is needed for CrCl 25 mL/min?"),
+        (["tacrolimus", "apixaban"],  "Compare CYP3A4 drug interactions for tacrolimus and apixaban."),
+        (["pembrolizumab"],           "What immune-mediated adverse reactions require discontinuation?"),
     ]
     for ex_products, ex_q in examples:
         label = ex_products[0][:16] + ("…" if len(ex_products[0]) > 16 else "")
         if len(ex_products) > 1:
             label += f" +{len(ex_products) - 1}"
         if st.button(f"↗ {label}", help=ex_q, key=f"ex_{'_'.join(ex_products)}"):
-            st.session_state["_prefill_products"] = ex_products
-            st.session_state["_prefill_q"] = ex_q
+            st.session_state["_question_input"] = ex_q
+            st.session_state["drug_multiselect"] = ex_products
+            st.session_state["_auto_submit"] = True
             st.rerun()
 
-# Auto-detect products from question on submit; override multiselect when found
-_auto_detected: list[str] = []
-if submitted and question.strip():
+# If submitted but drug field is still empty, detect and rerun so field shows the result
+if submitted and question.strip() and not selected_products:
     from medinfo.index.product_detect import detect_products as _detect
-    _auto_detected = _detect(question, drugs, brand_map)
-    if _auto_detected:
-        selected_products = _auto_detected
+    _late_detected = _detect(question, drugs, brand_map)
+    if _late_detected:
+        st.session_state["drug_multiselect"] = _late_detected
+        st.session_state["_auto_submit"] = True
+        st.rerun()
+
+# Fall back to first drug only if everything else failed (no detection, nothing typed)
+if not selected_products:
+    selected_products = [drugs[0]]
 
 # Derive primary drug for single-product backward compatibility
-drug = selected_products[0] if selected_products else drugs[0]
+drug = selected_products[0]
 
 # ── Results panel ────────────────────────────────────────────────────────────
 with col_results:
@@ -738,9 +756,6 @@ with col_results:
         </div>
         """, unsafe_allow_html=True)
     else:
-        if _auto_detected:
-            label_str = ", ".join(f"**{p}**" for p in _auto_detected)
-            st.info(f"🔍 Auto-detected from question: {label_str}", icon=None)
         with st.spinner("Retrieving label sections and generating response…"):
             if is_demo or pipeline is None:
                 result = _demo_answer(drug, question)
