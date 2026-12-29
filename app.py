@@ -24,7 +24,7 @@ st.set_page_config(
     page_title="Med Info Assistant",
     page_icon="💊",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
 # ── CSS ─────────────────────────────────────────────────────────────────────
@@ -37,8 +37,11 @@ html, body, [class*="css"] {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-/* Hide default Streamlit chrome */
-#MainMenu, footer, header { visibility: hidden; }
+/* Hide default Streamlit chrome but keep sidebar toggle visible */
+#MainMenu, footer { visibility: hidden; }
+header { visibility: hidden; }
+/* Re-show the sidebar collapse/expand button */
+[data-testid="collapsedControl"] { visibility: visible !important; }
 .block-container { padding-top: 0 !important; padding-bottom: 2rem; max-width: 1400px; }
 
 /* ── App Header ── */
