@@ -21,11 +21,15 @@ def load_system_prompt(version: str = "1.0.0") -> str:
     return path.read_text(encoding="utf-8")
 
 
+_MAX_CHUNK_CHARS = 1500  # ~375 tokens; keeps total prompt under free-tier limits
+
+
 def build_context_block(chunks: list[RetrievedChunk]) -> str:
     """
     Format retrieved chunks as a labeled CONTEXT block.
     Boxed warnings and contraindications are prefixed with safety markers
     so the model recognises them as verbatim-required sections.
+    Each chunk text is capped at _MAX_CHUNK_CHARS to stay within LLM rate limits.
     """
     lines = ["=== CONTEXT ==="]
     for chunk in chunks:
@@ -35,9 +39,13 @@ def build_context_block(chunks: list[RetrievedChunk]) -> str:
         elif chunk.is_contraindication:
             marker = "[CONTRAINDICATION — REPRODUCE VERBATIM] "
 
+        text = chunk.text
+        if len(text) > _MAX_CHUNK_CHARS:
+            text = text[:_MAX_CHUNK_CHARS] + " [truncated]"
+
         lines.append(
             f"\n--- [{chunk.chunk_id}] {chunk.section_title} ---\n"
-            f"{marker}{chunk.text}"
+            f"{marker}{text}"
         )
     lines.append("\n=== END CONTEXT ===")
     return "\n".join(lines)

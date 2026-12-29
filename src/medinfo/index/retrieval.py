@@ -21,7 +21,7 @@ from .store import Store
 logger = logging.getLogger(__name__)
 
 RRF_K = 60          # standard RRF constant
-DEFAULT_TOP_K = 8   # default number of results to return
+DEFAULT_TOP_K = 4   # default number of results to return
 _CANDIDATE_MULTIPLIER = 3   # fetch 3× top_k from each source before fusion
 
 
