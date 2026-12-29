@@ -392,7 +392,7 @@ def _load_pipeline():
 
         store = Store(db_path)
         store.connect(load_vec=True)
-        pipeline = MedInfoPipeline(store, embed_client, gen_client)
+        pipeline = MedInfoPipeline(store, embed_client, gen_client, top_k=4)
 
         # Surface which backend is in use
         from medinfo.generate.llm import _hf_token
