@@ -34,6 +34,7 @@ HF_BASE_URL = "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-
 HF_MODEL = "mistralai/Mistral-7B-Instruct-v0.3"
 
 _RETRY_ATTEMPTS = 3
+_HF_TIMEOUT = 60  # HF free-tier models cold-start; give them up to 60s
 
 
 def _get_secret(name: str) -> str | None:
@@ -130,7 +131,8 @@ class GenerationClient:
                     key = "ollama"
                     self.model = self._explicit_model or GENERATION_MODEL
                     logger.info("GenerationClient: using Ollama (%s)", self.model)
-            self._client = OpenAI(base_url=url, api_key=key)
+            timeout = _HF_TIMEOUT if url.startswith(HF_BASE_URL.split("/models")[0]) else 30
+            self._client = OpenAI(base_url=url, api_key=key, timeout=timeout)
         return self._client
 
     def generate(self, system_prompt: str, user_message: str) -> str:

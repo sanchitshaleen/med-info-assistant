@@ -717,7 +717,19 @@ with col_results:
                     product=drug,
                     jurisdiction=jurisdiction,
                 )
-                ar = pipeline.answer(inquiry)
+                try:
+                    ar = pipeline.answer(inquiry)
+                except Exception as _gen_err:
+                    err_msg = str(_gen_err)
+                    if "APIConnectionError" in err_msg or "Connection" in err_msg:
+                        st.error(
+                            "⚠️ Could not reach the generation API. "
+                            "The model may be warming up — please wait 30 seconds and try again. "
+                            f"({err_msg[:120]})"
+                        )
+                    else:
+                        st.error(f"Generation error: {err_msg[:200]}")
+                    st.stop()
                 answer_text = ar.answer
                 guardrail_results = ar.guardrail_results
                 ae_flagged = ar.ae_flagged
