@@ -264,3 +264,19 @@ class EvalResult:
             d.get("faithfulness", 0) >= min_faithfulness
             and d.get("context_precision", 0) >= min_context_precision
         )
+
+    def to_dict(self, min_faithfulness: float = 0.6, min_context_precision: float = 0.5) -> dict:
+        return {
+            "question_id": self.question_id,
+            "product": self.product,
+            "question": self.question,
+            "intent": self.intent,
+            "answer": self.answer,
+            "retrieved_chunk_ids": self.retrieved_chunk_ids,
+            "guardrail_results": self.guardrail_results,
+            "scores": [
+                {"name": s.name, "score": s.score, "method": s.method, "details": s.details}
+                for s in self.scores
+            ],
+            "passed": self.passed(min_faithfulness, min_context_precision),
+        }

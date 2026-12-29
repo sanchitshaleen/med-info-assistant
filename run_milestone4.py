@@ -64,6 +64,8 @@ def main() -> None:
                         default=None, help="Filter by intent")
     parser.add_argument("--golden", default=str(GOLDEN_PATH),
                         help="Path to golden_qa.yaml")
+    parser.add_argument("--dump-json", default=None, metavar="PATH",
+                        help="Write eval results to a JSON file (e.g. data/eval_results.json)")
     args = parser.parse_args()
 
     embed_client = get_embedding_client()
@@ -93,6 +95,22 @@ def main() -> None:
         )
 
         print_report(results, heuristic_only=args.heuristic_only)
+
+        if args.dump_json:
+            import json
+            from datetime import datetime, timezone
+            payload = {
+                "run_at": datetime.now(timezone.utc).isoformat(),
+                "mode": "heuristic" if args.heuristic_only else "full",
+                "total": len(results),
+                "passed": sum(1 for r in results if r.passed()),
+                "results": [r.to_dict() for r in results],
+            }
+            out = Path(args.dump_json)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(payload, indent=2))
+            print(f"\nResults written to {out}")
+
         pipeline.close()
 
 
