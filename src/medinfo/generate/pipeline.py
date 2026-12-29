@@ -128,26 +128,34 @@ class MedInfoPipeline:
                 ae_flagged=False,
             )
 
-        # 1. Retrieve (with optional multi-agentic decomposition)
-        if self.use_decomposition:
-            sub_queries = decompose_query(inquiry.text, product, self.gen_client)
-        else:
-            sub_queries = [inquiry.text]
-
-        per_query_k = max(1, self.retriever.top_k // len(sub_queries))
+        # 1. Retrieve — multi-product × multi-subquery decomposition
+        products_list = inquiry.products if inquiry.products else [product]
+        per_product_k = max(1, self.retriever.top_k // len(products_list))
         seen_ids: set[str] = set()
         chunks: list[RetrievedChunk] = []
-        for sq in sub_queries:
-            for chunk in self.retriever.retrieve(sq, product=product, jurisdiction=jurisdiction_val, top_k=per_query_k):
-                if chunk.chunk_id not in seen_ids:
-                    seen_ids.add(chunk.chunk_id)
-                    chunks.append(chunk)
+        n_subqueries_total = 0
+
+        for prod in products_list:
+            if self.use_decomposition:
+                sub_queries = decompose_query(inquiry.text, prod, self.gen_client)
+            else:
+                sub_queries = [inquiry.text]
+
+            n_subqueries_total += len(sub_queries)
+            per_query_k = max(1, per_product_k // len(sub_queries))
+
+            for sq in sub_queries:
+                for chunk in self.retriever.retrieve(sq, product=prod, jurisdiction=jurisdiction_val, top_k=per_query_k):
+                    if chunk.chunk_id not in seen_ids:
+                        seen_ids.add(chunk.chunk_id)
+                        chunks.append(chunk)
+
         chunks = chunks[: self.retriever.top_k]
 
-        if len(sub_queries) > 1:
+        if len(products_list) > 1 or n_subqueries_total > len(products_list):
             logger.info(
-                "Decomposed into %d sub-queries → %d unique chunks for inquiry %s",
-                len(sub_queries), len(chunks), inquiry_id,
+                "Retrieved for %d product(s) / %d sub-queries → %d unique chunks for inquiry %s",
+                len(products_list), n_subqueries_total, len(chunks), inquiry_id,
             )
         if not chunks:
             logger.warning("No chunks retrieved for inquiry %s", inquiry_id)
@@ -162,6 +170,7 @@ class MedInfoPipeline:
             jurisdiction=jurisdiction_val,
             requester_type=inquiry.requester_type.value if hasattr(inquiry.requester_type, "value") else str(inquiry.requester_type),
             chunks=chunks,
+            products=products_list if len(products_list) > 1 else None,
         )
         raw_answer = self.gen_client.generate(self.system_prompt, user_msg)
 

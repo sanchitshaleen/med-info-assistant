@@ -347,7 +347,7 @@ hr { border: none; border-top: 1px solid #e2e8f0; margin: 1.2rem 0; }
 """, unsafe_allow_html=True)
 
 
-# ── Drug list from drugs.yaml ────────────────────────────────────────────────
+# ── Drug list + brand map from drugs.yaml ────────────────────────────────────
 @st.cache_resource
 def _load_drug_list() -> list[str]:
     drugs_yaml = Path(__file__).parent / "data" / "drugs.yaml"
@@ -359,6 +359,18 @@ def _load_drug_list() -> list[str]:
         return ["warfarin sodium", "metformin hydrochloride", "tacrolimus",
                 "apixaban", "adalimumab", "lisinopril", "methotrexate",
                 "atorvastatin calcium", "pembrolizumab", "sildenafil citrate"]
+
+
+@st.cache_resource
+def _load_brand_map() -> dict[str, list[str]]:
+    """Return {generic_name: [brand_name, ...]} from drugs.yaml."""
+    drugs_yaml = Path(__file__).parent / "data" / "drugs.yaml"
+    try:
+        with open(drugs_yaml) as f:
+            data = yaml.safe_load(f)
+        return {d["generic_name"]: d.get("brand_names", []) for d in data.get("drugs", [])}
+    except Exception:
+        return {}
 
 
 # ── Pipeline singleton ───────────────────────────────────────────────────────
@@ -625,17 +637,48 @@ elif gen_backend in ("Groq", "HF"):
 col_form, col_results = st.columns([1, 2], gap="large")
 
 drugs = _load_drug_list()
+brand_map = _load_brand_map()
 
 with col_form:
     st.markdown('<div class="section-label">Inquiry</div>', unsafe_allow_html=True)
 
     with st.container():
-        drug = st.selectbox(
-            "Drug (product)",
-            options=drugs,
-            index=0,
-            help="Select the drug whose current US label will be searched.",
+        # Question first — drives auto-detect
+        question = st.text_area(
+            "Medical information question",
+            value=st.session_state.pop("_prefill_q", ""),
+            height=130,
+            placeholder=(
+                "e.g. Compare tacrolimus and cyclosporine nephrotoxicity, "
+                "or: What dose adjustment is needed for tacrolimus with a CYP3A4 inhibitor?"
+            ),
         )
+
+        # Product selection — multiselect + auto-detect
+        col_prod, col_detect = st.columns([3, 1])
+        with col_prod:
+            default_products = st.session_state.pop("_prefill_products", [drugs[0]])
+            selected_products = st.multiselect(
+                "Drug(s)",
+                options=drugs,
+                default=default_products,
+                help="Select one or more drugs. Use '🔍 Detect' to auto-fill from your question.",
+            )
+        with col_detect:
+            st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+            if st.button("🔍 Detect", help="Auto-detect drugs mentioned in your question", use_container_width=True):
+                from medinfo.index.product_detect import detect_products as _detect
+                detected = _detect(question, drugs, brand_map)
+                if detected:
+                    st.session_state["_prefill_products"] = detected
+                    st.session_state["_prefill_q"] = question
+                    st.rerun()
+                else:
+                    st.warning("No known drugs detected in your question. Please select manually.")
+
+        # Fall back to first drug if nothing selected
+        if not selected_products:
+            selected_products = [drugs[0]]
 
         col_j, col_r = st.columns(2)
         with col_j:
@@ -647,38 +690,29 @@ with col_form:
                 index=0,
             )
 
-        question = st.text_area(
-            "Medical information question",
-            height=140,
-            placeholder=(
-                "e.g. What dose adjustment is needed for tacrolimus "
-                "when co-administered with a strong CYP3A4 inhibitor?"
-            ),
-        )
-
         submitted = st.button("Generate Response", use_container_width=True)
 
     # ── Quick-select example queries ──────────────────────────────────────
     st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<div class="section-label">Example queries</div>', unsafe_allow_html=True)
     examples = [
-        ("tacrolimus",            "What are the drug interactions with strong CYP3A4 inhibitors?"),
-        ("warfarin sodium",       "What is the boxed warning for bleeding risk?"),
-        ("metformin hydrochloride","What dose adjustment is needed for CrCl 25 mL/min?"),
-        ("apixaban",              "What are the contraindications for Eliquis?"),
-        ("pembrolizumab",         "What immune-mediated adverse reactions require discontinuation?"),
+        (["tacrolimus"],                              "What are the drug interactions with strong CYP3A4 inhibitors?"),
+        (["warfarin sodium"],                         "What is the boxed warning for bleeding risk?"),
+        (["metformin hydrochloride"],                 "What dose adjustment is needed for CrCl 25 mL/min?"),
+        (["tacrolimus", "apixaban"],                  "Compare CYP3A4 drug interactions for tacrolimus and apixaban."),
+        (["pembrolizumab"],                           "What immune-mediated adverse reactions require discontinuation?"),
     ]
-    for ex_drug, ex_q in examples:
-        if st.button(f"↗ {ex_drug[:18]}…" if len(ex_drug) > 18 else f"↗ {ex_drug}",
-                     help=ex_q, key=f"ex_{ex_drug}"):
-            st.session_state["_prefill_drug"] = ex_drug
+    for ex_products, ex_q in examples:
+        label = ex_products[0][:16] + ("…" if len(ex_products[0]) > 16 else "")
+        if len(ex_products) > 1:
+            label += f" +{len(ex_products) - 1}"
+        if st.button(f"↗ {label}", help=ex_q, key=f"ex_{'_'.join(ex_products)}"):
+            st.session_state["_prefill_products"] = ex_products
             st.session_state["_prefill_q"] = ex_q
             st.rerun()
 
-# Handle prefill from example buttons
-if "_prefill_drug" in st.session_state:
-    drug = st.session_state.pop("_prefill_drug")
-    question = st.session_state.pop("_prefill_q", question)
+# Derive primary drug for single-product backward compatibility
+drug = selected_products[0] if selected_products else drugs[0]
 
 # ── Results panel ────────────────────────────────────────────────────────────
 with col_results:
@@ -718,6 +752,7 @@ with col_results:
                     requester_type=req_map.get(requester, RequesterType.HCP),
                     unsolicited=False,
                     product=drug,
+                    products=selected_products,
                     jurisdiction=jurisdiction,
                 )
                 try:

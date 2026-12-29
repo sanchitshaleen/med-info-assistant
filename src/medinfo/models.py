@@ -95,7 +95,8 @@ class Inquiry(BaseModel):
     text: str
     requester_type: RequesterType
     unsolicited: bool
-    product: str = ""                       # drug name (matches document_registry.product)
+    product: str = ""                       # primary drug name (matches document_registry.product)
+    products: List[str] = Field(default_factory=list)  # multi-product override; empty = use product
     jurisdiction: str = "US"               # "US" or "EU"
     ae_flag: bool = False
     ae_ticket_id: Optional[str] = None

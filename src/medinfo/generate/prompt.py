@@ -24,29 +24,43 @@ def load_system_prompt(version: str = "1.0.0") -> str:
 _MAX_CHUNK_CHARS = 2000  # medical text ≈ 2 chars/token; 4 chunks × 1000 + 900 overhead ≈ 4900 tokens
 
 
+def _format_chunk(chunk: RetrievedChunk) -> str:
+    marker = ""
+    if chunk.is_boxed_warning:
+        marker = "[BOXED WARNING — REPRODUCE VERBATIM] "
+    elif chunk.is_contraindication:
+        marker = "[CONTRAINDICATION — REPRODUCE VERBATIM] "
+    text = chunk.text[:_MAX_CHUNK_CHARS] + " [truncated]" if len(chunk.text) > _MAX_CHUNK_CHARS else chunk.text
+    return f"\n--- [{chunk.chunk_id}] {chunk.section_title} ---\n{marker}{text}"
+
+
 def build_context_block(chunks: list[RetrievedChunk]) -> str:
     """
     Format retrieved chunks as a labeled CONTEXT block.
-    Boxed warnings and contraindications are prefixed with safety markers
-    so the model recognises them as verbatim-required sections.
+    When chunks span multiple products, groups them under per-product headers.
+    Boxed warnings and contraindications carry verbatim-required safety markers.
     Each chunk text is capped at _MAX_CHUNK_CHARS to stay within LLM rate limits.
     """
+    # Detect multi-product: collect distinct non-empty product tags, preserve order
+    seen: set[str] = set()
+    products_ordered: list[str] = []
+    for c in chunks:
+        if c.product and c.product not in seen:
+            seen.add(c.product)
+            products_ordered.append(c.product)
+
     lines = ["=== CONTEXT ==="]
-    for chunk in chunks:
-        marker = ""
-        if chunk.is_boxed_warning:
-            marker = "[BOXED WARNING — REPRODUCE VERBATIM] "
-        elif chunk.is_contraindication:
-            marker = "[CONTRAINDICATION — REPRODUCE VERBATIM] "
 
-        text = chunk.text
-        if len(text) > _MAX_CHUNK_CHARS:
-            text = text[:_MAX_CHUNK_CHARS] + " [truncated]"
+    if len(products_ordered) > 1:
+        for prod in products_ordered:
+            prod_chunks = [c for c in chunks if c.product == prod]
+            lines.append(f"\n=== {prod.upper()} ===")
+            for chunk in prod_chunks:
+                lines.append(_format_chunk(chunk))
+    else:
+        for chunk in chunks:
+            lines.append(_format_chunk(chunk))
 
-        lines.append(
-            f"\n--- [{chunk.chunk_id}] {chunk.section_title} ---\n"
-            f"{marker}{text}"
-        )
     lines.append("\n=== END CONTEXT ===")
     return "\n".join(lines)
 
@@ -57,20 +71,23 @@ def build_user_message(
     jurisdiction: str,
     requester_type: str,
     chunks: list[RetrievedChunk],
+    products: list[str] | None = None,
 ) -> str:
     """
     Build the full user-turn message for the generation call.
 
     Args:
         inquiry_text:   The raw inquiry question.
-        product:        Drug name (matches document_registry.product).
+        product:        Primary drug name (matches document_registry.product).
         jurisdiction:   "US" or "EU".
         requester_type: "hcp", "internal", "patient" etc.
         chunks:         Retrieved and ranked chunks from HybridRetriever.
+        products:       All products when multi-product query; overrides product display.
     """
+    product_display = ", ".join(products) if products and len(products) > 1 else product
     header = (
         f"INQUIRY\n"
-        f"Product: {product}\n"
+        f"Product: {product_display}\n"
         f"Jurisdiction: {jurisdiction}\n"
         f"Requester type: {requester_type}\n"
         f"Question: {inquiry_text}"

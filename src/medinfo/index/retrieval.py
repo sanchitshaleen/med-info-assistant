@@ -37,6 +37,7 @@ class RetrievedChunk:
     keyword_rank: int = 0       # 0 = not in keyword results
     semantic_rank: int = 0      # 0 = not in semantic results
     rrf_score: float = 0.0
+    product: str = ""           # generic name of the drug this chunk belongs to
 
 
 def _rrf_score(keyword_rank: int, semantic_rank: int, k: int = RRF_K) -> float:
@@ -126,6 +127,7 @@ class HybridRetriever:
                 keyword_rank=kr,
                 semantic_rank=sr,
                 rrf_score=_rrf_score(kr, sr),
+                product=product,
             ))
 
         fused.sort(key=lambda c: c.rrf_score, reverse=True)
