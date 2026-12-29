@@ -143,44 +143,73 @@ The retrieval, guardrail, and generation layers are **document-agnostic** — th
 
 ### Ingestion pipeline
 
+One-time per drug. Produces the SQLite database that serves all queries.
+
 ```mermaid
 flowchart LR
-    A([DailyMed SPL\nXML]) --> B[XML Parser]
-    B --> C[Chunker\nby section code]
-    C --> D[(SQLite\nchunks +\ndocument_registry)]
-    C --> E[all-MiniLM-L6-v2\nembeddings]
-    E --> F[(sqlite-vec\nvector index)]
-    C --> G[(FTS5\nBM25 index)]
+    A([DailyMed\nnlm.nih.gov\nHL7 v3 SPL XML]) -->|ZIP download\nper drug| B[download.py\nbuild_registry.py]
+    B -->|registers doc_id\nproduct · jurisdiction\nversion · setId| DR[(document_registry\nSQLite)]
+    B -->|raw XML| C[parse_spl.py\nHL7 v3 namespace\nET.parse]
+    C -->|walk structuredBody\nskip non-clinical\n48780-1 · 51945-4| D[Section chunker\n1 chunk = 1 LOINC section\nsubsections rolled up\ntables kept whole]
+    D -->|Chunk objects\nchunk_id = doc_id/section_code\nis_boxed_warning · is_contraindication| E[(chunks table\nSQLite)]
+    D -->|chunk text\nparagraphs · lists · tables| F[sentence-transformers\nall-MiniLM-L6-v2\n384-dim float32]
+    F -->|vectors| G[(sqlite-vec\nvector index)]
+    D -->|chunk text\n+ section_title| H[(FTS5 index\nBM25 · porter tokenizer)]
 
     style A fill:#dbeafe,stroke:#3b82f6
-    style D fill:#f0fdf4,stroke:#22c55e
-    style F fill:#f0fdf4,stroke:#22c55e
+    style DR fill:#f0fdf4,stroke:#22c55e
+    style E fill:#f0fdf4,stroke:#22c55e
     style G fill:#f0fdf4,stroke:#22c55e
+    style H fill:#f0fdf4,stroke:#22c55e
 ```
+
+**Key design choices:**
+- Chunk boundary = FDA label section (LOINC code), not token window → no mid-sentence splits, no lost context
+- Sub-sections (e.g. 5.1, 5.2 …) rolled up into parent → one chunk for all of "5 WARNINGS AND PRECAUTIONS"
+- `is_boxed_warning` / `is_contraindication` flags set from LOINC codes `34066-1` / `34070-3` at ingest time — used by verbatim guardrail at query time
+- 177 chunks across 10 drugs; adding a drug = one XML ingest, no pipeline changes
+
+---
 
 ### Query-time pipeline
 
 ```mermaid
 flowchart TD
-    Q([User query\n+ drug + jurisdiction]) --> TR{Topic relevance\nguardrail}
-    TR -->|fail| RF([Refusal])
-    TR -->|pass| KW[FTS5 keyword search\nBM25]
-    TR -->|pass| VS[Vector search\nall-MiniLM-L6-v2]
-    KW --> RRF[RRF fusion\nk=60]
+    Q([User query\n+ drug·s· + jurisdiction]) --> TR{topic_relevance\nguardrail\npure function}
+    TR -->|fail — no drug or\nmedical keywords| RF([Refusal\nno retrieval\nno LLM call])
+    TR -->|pass| PD[product_detect.py\nsubstring · stem · brand\nmatch against drug corpus]
+    PD -->|products list| QD[query_decomp.py\nLLM → ≤3 focused\nsub-queries per product]
+    QD -->|product × sub-query\nloop| KW[FTS5 keyword search\nBM25 · porter tokenizer\nfiltered by product + jurisdiction]
+    QD --> VS[Vector search\nall-MiniLM-L6-v2 query embed\nsqlite-vec ANN]
+    KW --> RRF[RRF fusion\nk=60\nmerge + dedup by chunk_id]
     VS --> RRF
-    RRF --> TK[Top 4 chunks\n≤2000 chars each]
-    TK --> AE([AE screen\nbackground thread])
-    TK --> PB[Prompt builder\nsystem prompt + context\n+ citation reminder]
-    PB --> LLM[LLM generation\nqwen3.8-27b / qwen2.5:7b]
-    LLM --> GR[6 safety guardrails\ncitations · verbatim · numbers\noff-label · jurisdiction · topic]
-    GR --> RS([Cited response])
+    RRF --> TK[Top-k chunks\nbudget split across\nproducts × sub-queries]
+    TK --> AE([AE screen\nbackground thread\nkeyword match on\nAE signal terms])
+    TK --> IL[Fetch indications\nsection 34067-9\nfrom SQLite\nper product]
+    TK --> NM[Drug name\nnormalization\n_expand_drug_name\nwarfarin → warfarin sodium]
+    NM --> PB[Prompt builder\nsystem prompt v1.0.0\n+ per-product context headers\n+ citation format instructions]
+    PB --> LLM[LLM generation\nqwen/qwen3.8-27b · Groq\nor qwen2.5:7b · Ollama]
+    IL --> GR
+    LLM --> GR[6 safety guardrails\npure functions · no LLM\ncitations · verbatim · numbers\nofflabel · jurisdiction · topic_relevance]
+    AE -->|ae_flagged flag| RS
+    GR --> RS([Cited response\n+ guardrail badges\n+ AE banner if flagged])
 
     style Q fill:#dbeafe,stroke:#3b82f6
     style RF fill:#fee2e2,stroke:#ef4444
     style RS fill:#f0fdf4,stroke:#22c55e
     style AE fill:#fef9c3,stroke:#eab308
     style GR fill:#fef3c7,stroke:#f59e0b
+    style TR fill:#fef3c7,stroke:#f59e0b
 ```
+
+**Key design choices:**
+- `topic_relevance` runs before any retrieval or LLM call — cheap pure-function gate that blocks weather/sports/non-medical queries entirely
+- Product detection auto-fills the drug field from free-text; supports multi-drug queries
+- Query decomposition (LLM) splits complex multi-intent queries into focused sub-queries; each retrieves independently, results are merged and deduplicated
+- Retrieval budget is split across products × sub-queries so total chunks stay bounded at `top_k`
+- AE screen runs in a background thread in parallel with the LLM call — zero added latency
+- Indications section is fetched separately from the top-k retrieval to give the offlabel guardrail a stable ground truth regardless of which sections ranked highest
+- All 6 guardrails are pure functions — no LLM call, deterministic, auditable
 
 ## Running locally
 
