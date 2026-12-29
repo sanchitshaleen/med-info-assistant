@@ -97,6 +97,15 @@ class TestCitationsGuardrail:
         result = citations(answer, [chunk])
         assert result["passed"] is True, result["details"]
 
+    def test_llm_mangled_product_prefix_passes(self):
+        # LLMs sometimes drop the salt suffix from the product name in the chunk_id
+        # e.g. citing "warfarin_US_<uuid>/34066-1" instead of
+        # "warfarin sodium_US_<uuid>/34066-1". The UUID is unique and sufficient.
+        chunk = _chunk("warfarin sodium_US_19a69a72-ac5d-45d5-a94d-a5aaecbe4730/34066-1", "Bleeding risk.")
+        answer = "Bleeding risk noted. [warfarin_US_19a69a72-ac5d-45d5-a94d-a5aaecbe4730/34066-1]"
+        result = citations(answer, [chunk])
+        assert result["passed"] is True, result["details"]
+
     def test_spl_xref_with_trailing_space_does_not_fail(self):
         # DailyMed XML serialises cross-references with a trailing space inside the bracket:
         # "[see Warnings and Precautions (5.1) ]" — the regex must tolerate that.

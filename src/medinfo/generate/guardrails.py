@@ -32,6 +32,25 @@ _CITATION_RE = re.compile(r"\[([^\[\]]+)\]")
 # These are part of the FDA label prose, not invented citation IDs — exclude them from citation checks.
 _SPL_XREF_RE = re.compile(r"^see\s+.+\(\d+(?:\.\d+)?\)\s*$", re.IGNORECASE)
 
+# UUID pattern used in chunk IDs: "warfarin sodium_US_<uuid>/<section_code>"
+# LLMs sometimes mangle the product-name prefix (e.g. dropping "sodium") but
+# reproduce the UUID faithfully. Match on UUID+section_code as the canonical key.
+_UUID_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:/[\w-]+)?",
+    re.IGNORECASE,
+)
+
+
+def _chunk_id_key(chunk_id: str) -> str:
+    """Return the UUID/section_code portion of a chunk_id for fuzzy matching.
+
+    Chunk IDs look like: "warfarin sodium_US_<uuid>/<section_code>".
+    The product prefix may be mangled by the LLM; the UUID is unique and stable.
+    Falls back to lowercased/space-stripped full ID when no UUID is present.
+    """
+    m = _UUID_RE.search(chunk_id)
+    return m.group().lower() if m else chunk_id.lower().replace(" ", "_")
+
 # Regex to extract numeric values (doses, thresholds) from text
 # Matches patterns like: 5 mg, 2.5 mg/kg, 30 mL/min, 0.1 mg/dL
 _NUMBER_RE = re.compile(
@@ -78,6 +97,9 @@ def citations(answer: str, chunks: list[RetrievedChunk]) -> GuardrailResult:
     enforces that nothing is cited that wasn't retrieved.
     """
     valid_ids = {c.chunk_id for c in chunks}
+    # Build a lookup from UUID-key → canonical chunk_id for fuzzy matching
+    valid_key_map = {_chunk_id_key(cid): cid for cid in valid_ids}
+
     all_bracket_matches = set(_CITATION_RE.findall(answer))
 
     # Strip SPL-style internal cross-references (e.g. "see Warnings and Precautions (5.1)")
@@ -87,7 +109,8 @@ def citations(answer: str, chunks: list[RetrievedChunk]) -> GuardrailResult:
     if not cited_ids:
         return {"passed": False, "details": "Answer contains no citations."}
 
-    hallucinated = cited_ids - valid_ids
+    # Match cited IDs against valid IDs by UUID key — tolerates product-prefix mangling
+    hallucinated = {m for m in cited_ids if _chunk_id_key(m) not in valid_key_map}
     if hallucinated:
         return {
             "passed": False,
