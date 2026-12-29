@@ -246,6 +246,14 @@ class Store:
             (doc_id,),
         ).fetchall()
 
+    def get_section_text(self, doc_id: str, section_code: str) -> str:
+        """Return the text of a specific section for a document, or '' if absent."""
+        row = self.conn.execute(
+            "SELECT text FROM chunks WHERE doc_id=? AND section_code=? LIMIT 1",
+            (doc_id, section_code),
+        ).fetchone()
+        return row[0] if row else ""
+
     @staticmethod
     def _sanitize_fts(query: str) -> str:
         """Strip characters that FTS5 interprets as query syntax."""

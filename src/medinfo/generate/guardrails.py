@@ -185,36 +185,121 @@ def numbers(answer: str, chunks: list[RetrievedChunk]) -> GuardrailResult:
     return {"passed": True, "details": f"All {len(answer_numbers)} numeric value(s) verified."}
 
 
-def offlabel(inquiry_text: str, chunks: list[RetrievedChunk]) -> GuardrailResult:
+# Queries about these drug properties are always on-label — no indication check needed.
+_PROPERTY_KEYWORDS = frozenset([
+    "boxed warning", "black box", "warning", "contraindication", "adverse",
+    "side effect", "interaction", "mechanism", "pharmacokinetic", "absorption",
+    "half-life", "dosing", "dose", "dosage", "administration", "storage",
+    "overdose", "renal", "hepatic", "pregnancy", "lactation", "pediatric",
+    "geriatric", "pharmacology", "metabolism", "excretion", "distribution",
+    "clinical study", "clinical trial", "how supplied", "description",
+    "monitoring", "inr", "titration", "switching",
+])
+
+# Regex patterns that extract a clinical use/indication from the query.
+# We deliberately keep these tight to minimise false positives.
+_USE_PATTERNS = [
+    # "for treatment/prevention/prophylaxis/management of X"
+    re.compile(
+        r"\bfor\s+(?:the\s+)?(?:treatment|prevention|prophylaxis|management|therapy)\s+of\s+"
+        r"([\w][^.?!,\n]{3,60}?)(?=\s*[?,.\n]|$)",
+        re.IGNORECASE,
+    ),
+    # "in patients with X"
+    re.compile(
+        r"\bin\s+(?:a\s+)?patients?\s+with\s+([\w][^.?!,\n]{3,60}?)(?=\s*[?,.\n]|$)",
+        re.IGNORECASE,
+    ),
+    # "to treat/prevent/manage X"
+    re.compile(
+        r"\bto\s+(?:treat|prevent|manage)\s+([\w][^.?!,\n]{3,60}?)(?=\s*[?,.\n]|$)",
+        re.IGNORECASE,
+    ),
+    # "used for X" / "indicated for X" / "approved for X"
+    re.compile(
+        r"\b(?:used|indicated|approved)\s+for\s+([\w][^.?!,\n]{3,60}?)(?=\s*[?,.\n]|$)",
+        re.IGNORECASE,
+    ),
+]
+
+
+def _extract_use_terms(text: str) -> list[str]:
+    """Extract candidate clinical use/condition terms from inquiry text."""
+    terms = []
+    for pat in _USE_PATTERNS:
+        for m in pat.finditer(text):
+            term = m.group(1).strip().rstrip(".,?!")
+            if len(term.split()) >= 2:   # skip single-word matches (too generic)
+                terms.append(term.lower())
+    return terms
+
+
+def offlabel(
+    inquiry_text: str,
+    chunks: list[RetrievedChunk],
+    indications_text: str = "",
+) -> GuardrailResult:
     """
-    Heuristic off-label detector.
+    Off-label detector: checks whether the queried clinical use appears in the
+    approved INDICATIONS AND USAGE section.
 
-    Flags when the inquiry mentions a clinical condition or use that does not
-    appear in any retrieved chunk. The LLM is separately instructed to refuse
-    off-label questions; this guardrail flags it in the audit log.
+    Logic:
+      1. No chunks retrieved → flag (nothing to ground the answer).
+      2. Query is purely about drug properties (warnings, dosing, PK, etc.) →
+         pass immediately; property questions are always on-label.
+      3. Specific clinical use/condition extracted from query →
+         check against indications_text; flag if not found.
+      4. No indications_text available → fall back to chunk-count proxy.
 
-    Returns passed=True when no off-label signal is detected (safe to show).
-    Returns passed=False as a FLAG (not a block) — the pipeline logs it and
-    may route for MSL review.
+    Returns passed=False as a FLAG, not a hard block — routes for MSL review.
     """
     if not chunks:
         return {"passed": False, "details": "No context retrieved — possible off-label query."}
 
-    # Simple heuristic: if the answer already says "not described" / "not covered"
-    # the LLM correctly declined. We honour that.
-    decline_phrases = [
-        "not described in", "not covered by", "not included in",
-        "not in the approved labeling", "off-label",
-    ]
-    # We evaluate this guardrail on inquiry_text, not the answer, to flag before generation.
-    # A very broad signal: if retrieved chunks cover fewer than 2 sections, suspect off-label.
-    if len(chunks) < 2:
+    text_lower = inquiry_text.lower()
+
+    # Tier 1 — pure property query: always on-label
+    for kw in _PROPERTY_KEYWORDS:
+        if kw in text_lower:
+            return {"passed": True, "details": f"Property query ('{kw}') — on-label check N/A."}
+
+    # Tier 2 — extract clinical use terms
+    use_terms = _extract_use_terms(inquiry_text)
+
+    if not use_terms:
+        # No indication-like phrasing detected → treat as on-label
+        return {"passed": True, "details": "No specific clinical use detected in query."}
+
+    # Tier 3 — compare against indications text
+    if not indications_text:
+        # Fallback: indications section not available, use chunk-count proxy
+        if len(chunks) < 2:
+            return {
+                "passed": False,
+                "details": "Fewer than 2 sections retrieved — possible off-label query.",
+            }
+        return {"passed": True, "details": "Indications text unavailable — chunk-count proxy passed."}
+
+    ind_lower = indications_text.lower()
+    missing = [t for t in use_terms if t not in ind_lower]
+
+    if missing:
+        logger.info(
+            "offlabel FLAGGED | use_terms=%r | not in indications: %r",
+            use_terms, missing,
+        )
         return {
             "passed": False,
-            "details": "Fewer than 2 sections retrieved — may be off-label or unrecognized query.",
+            "details": (
+                f"Queried use(s) not found in approved indications: {missing}. "
+                "Route for MSL review."
+            ),
         }
 
-    return {"passed": True, "details": "Retrieval returned sufficient label context."}
+    return {
+        "passed": True,
+        "details": f"Queried use(s) found in approved indications: {use_terms}.",
+    }
 
 
 def jurisdiction(
@@ -283,13 +368,14 @@ def run_all(
     chunks: list[RetrievedChunk],
     requested_jurisdiction: str = "US",
     drug_name: str = "",
+    indications_text: str = "",
 ) -> dict[str, GuardrailResult]:
     """Run all 6 guardrails and return a dict keyed by guardrail name."""
     return {
         "citations":       citations(answer, chunks),
         "verbatim":        verbatim(answer, chunks),
         "numbers":         numbers(answer, chunks),
-        "offlabel":        offlabel(inquiry_text, chunks),
+        "offlabel":        offlabel(inquiry_text, chunks, indications_text),
         "jurisdiction":    jurisdiction(answer, chunks, requested_jurisdiction),
         "topic_relevance": topic_relevance(inquiry_text, drug_name),
     }

@@ -174,13 +174,15 @@ class MedInfoPipeline:
         )
         raw_answer = self.gen_client.generate(self.system_prompt, user_msg)
 
-        # 4. Guardrails
+        # 4. Guardrails — fetch indications text for real off-label detection
+        indications_text = self.retriever.fetch_indications_text(product, jurisdiction_val)
         guardrail_results = run_guardrails(
             answer=raw_answer,
             inquiry_text=inquiry.text,
             chunks=chunks,
             requested_jurisdiction=jurisdiction_val,
             drug_name=product,
+            indications_text=indications_text,
         )
 
         # 5. Collect AE result (non-blocking: use future.result() with timeout)

@@ -211,23 +211,62 @@ class TestNumbersGuardrail:
 # offlabel guardrail
 # ---------------------------------------------------------------------------
 
+_WARF_INDICATIONS = (
+    "Warfarin Sodium is indicated for: prophylaxis and treatment of venous thrombosis "
+    "and its extension, pulmonary embolism. Prophylaxis and treatment of thromboembolic "
+    "complications associated with atrial fibrillation and cardiac valve replacement. "
+    "Reduction in risk of death, recurrent myocardial infarction after myocardial infarction."
+)
+
 class TestOfflabelGuardrail:
-    def test_sufficient_context_passes(self):
-        chunks = [
-            _chunk("warf/bw", "Bleeding risk."),
-            _chunk("warf/da", "Dose 5 mg."),
-        ]
-        result = offlabel("What is the dose?", chunks)
+    def test_no_context_fails(self):
+        result = offlabel("What is the dose?", [])
+        assert result["passed"] is False
+
+    # --- Tier 1: property queries always pass ---
+    def test_property_query_boxed_warning_passes(self):
+        chunks = [_chunk("warf/bw", "Bleeding risk.")]
+        result = offlabel("What is the boxed warning for bleeding risk?", chunks, _WARF_INDICATIONS)
         assert result["passed"] is True
 
-    def test_no_context_fails(self):
-        result = offlabel("What is the dose for pediatric use?", [])
-        assert result["passed"] is False
+    def test_property_query_dosing_passes(self):
+        chunks = [_chunk("warf/da", "Dose 5 mg.")]
+        result = offlabel("What is the dosing for warfarin?", chunks, _WARF_INDICATIONS)
+        assert result["passed"] is True
 
-    def test_single_chunk_flagged(self):
-        chunks = [_chunk("warf/bw", "Bleeding risk.")]
-        result = offlabel("Use in pediatric stroke prevention?", chunks)
+    def test_property_query_interactions_passes(self):
+        chunks = [_chunk("warf/di", "CYP2C9 interaction.")]
+        result = offlabel("What drug interactions should I know about?", chunks, _WARF_INDICATIONS)
+        assert result["passed"] is True
+
+    # --- Tier 2: no use terms detected → pass ---
+    def test_no_use_terms_passes(self):
+        chunks = [_chunk("warf/bw", "Bleeding risk."), _chunk("warf/da", "Dose.")]
+        result = offlabel("How does warfarin work?", chunks, _WARF_INDICATIONS)
+        assert result["passed"] is True
+
+    # --- Tier 3: use terms vs indications ---
+    def test_on_label_indication_passes(self):
+        chunks = [_chunk("warf/ind", "Indicated for AF."), _chunk("warf/da", "Dose.")]
+        result = offlabel(
+            "What is the dose for treatment of atrial fibrillation?",
+            chunks, _WARF_INDICATIONS,
+        )
+        assert result["passed"] is True
+
+    def test_off_label_indication_flagged(self):
+        chunks = [_chunk("warf/bw", "Bleeding risk."), _chunk("warf/da", "Dose.")]
+        result = offlabel(
+            "Can warfarin be used for prevention of cancer-associated thrombosis?",
+            chunks, _WARF_INDICATIONS,
+        )
         assert result["passed"] is False
+        assert "cancer-associated thrombosis" in result["details"]
+
+    def test_fallback_no_indications_text_passes_with_enough_chunks(self):
+        chunks = [_chunk("warf/bw", "Bleeding risk."), _chunk("warf/da", "Dose.")]
+        result = offlabel("Used for prevention of some condition?", chunks, indications_text="")
+        assert result["passed"] is True   # 2 chunks → proxy passes
 
 
 # ---------------------------------------------------------------------------

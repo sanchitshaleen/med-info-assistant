@@ -132,3 +132,13 @@ class HybridRetriever:
 
         fused.sort(key=lambda c: c.rrf_score, reverse=True)
         return fused[:effective_k]
+
+    # LOINC code for INDICATIONS AND USAGE section in FDA SPL labels
+    _INDICATIONS_CODE = "34067-9"
+
+    def fetch_indications_text(self, product: str, jurisdiction: str = "US") -> str:
+        """Return the INDICATIONS AND USAGE section text for a product, or '' if not found."""
+        doc = self.store.get_current_doc(product, jurisdiction)
+        if doc is None:
+            return ""
+        return self.store.get_section_text(doc["doc_id"], self._INDICATIONS_CODE)
