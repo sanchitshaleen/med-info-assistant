@@ -30,7 +30,9 @@ GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 GROQ_MODEL = "llama-3.3-70b-versatile"
 
 # HuggingFace Inference API defaults (OpenAI-compatible serverless endpoint)
-HF_BASE_URL = "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.3/v1"
+# router.huggingface.co is the current serverless inference endpoint (2025+);
+# the old api-inference.huggingface.co hostname was retired.
+HF_BASE_URL = "https://router.huggingface.co/hf-inference/models/mistralai/Mistral-7B-Instruct-v0.3/v1"
 HF_MODEL = "mistralai/Mistral-7B-Instruct-v0.3"
 
 _RETRY_ATTEMPTS = 3
@@ -131,7 +133,7 @@ class GenerationClient:
                     key = "ollama"
                     self.model = self._explicit_model or GENERATION_MODEL
                     logger.info("GenerationClient: using Ollama (%s)", self.model)
-            timeout = _HF_TIMEOUT if url.startswith(HF_BASE_URL.split("/models")[0]) else 30
+            timeout = _HF_TIMEOUT if "huggingface.co" in url else 30
             self._client = OpenAI(base_url=url, api_key=key, timeout=timeout)
         return self._client
 
