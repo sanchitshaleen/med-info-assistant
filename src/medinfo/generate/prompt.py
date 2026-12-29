@@ -21,7 +21,7 @@ def load_system_prompt(version: str = "1.0.0") -> str:
     return path.read_text(encoding="utf-8")
 
 
-_MAX_CHUNK_CHARS = 4000  # ~1000 tokens; 4 chunks × 1000 + 900 overhead ≈ 4900 tokens total
+_MAX_CHUNK_CHARS = 2000  # medical text ≈ 2 chars/token; 4 chunks × 1000 + 900 overhead ≈ 4900 tokens
 
 
 def build_context_block(chunks: list[RetrievedChunk]) -> str:
