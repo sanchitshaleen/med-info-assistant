@@ -85,6 +85,18 @@ class TestCitationsGuardrail:
         result = citations(answer, chunks)
         assert result["passed"] is True
 
+    def test_spl_xref_in_label_text_does_not_fail(self):
+        # SPL labels embed cross-references like "[see Warnings and Precautions (5.1)]"
+        # inside the label prose. When the LLM reproduces these verbatim alongside a
+        # real chunk ID, the guardrail must NOT flag the cross-references as hallucinated.
+        chunk = _chunk("warf/bw", "Major or fatal bleeding [see Warnings and Precautions (5.1)].")
+        answer = (
+            "Warfarin can cause major or fatal bleeding [see Warnings and Precautions (5.1)]. "
+            "[warf/bw]\n\nReferences: [warf/bw]"
+        )
+        result = citations(answer, [chunk])
+        assert result["passed"] is True, result["details"]
+
 
 # ---------------------------------------------------------------------------
 # verbatim guardrail
@@ -123,6 +135,25 @@ class TestVerbatimGuardrail:
         answer = "Warfarin is contraindicated in patients with active hemorrhage anywhere in the body. [warf/ci]"
         result = verbatim(answer, [chunk])
         assert result["passed"] is True
+
+    def test_spl_xref_in_chunk_text_does_not_break_probe(self):
+        # Chunk text contains SPL internal cross-refs; LLM quotes verbatim and
+        # the check must still pass even though _CITATION_RE strips the brackets
+        # from both the probe and the answer_stripped.
+        bw_with_xref = (
+            "Warfarin Sodium can cause major or fatal bleeding "
+            "[see Warnings and Precautions (5.1)]. "
+            "Perform regular monitoring of INR."
+        )
+        chunk = _chunk("warf/bw", bw_with_xref, is_bw=True)
+        # LLM reproduces it verbatim, then adds real chunk citation
+        answer = (
+            "Warfarin Sodium can cause major or fatal bleeding "
+            "[see Warnings and Precautions (5.1)]. "
+            "Perform regular monitoring of INR. [warf/bw]"
+        )
+        result = verbatim(answer, [chunk])
+        assert result["passed"] is True, result["details"]
 
 
 # ---------------------------------------------------------------------------

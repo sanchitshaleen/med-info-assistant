@@ -4,18 +4,130 @@ An AI assistant that drafts **cited, label-grounded answers** for Medical Affair
 
 **Live demo:** https://med-info-assistant-6tartffev7lh2xaax2g8pj.streamlit.app/
 
+## Business value
+
+Medical Affairs teams at pharma companies handle thousands of Medical Information Requests (MIRs) per year — from HCPs, payers, and clinical staff. Every response must be strictly grounded in the approved label, fully cited for audit, and turned around quickly. Today that is largely a manual lookup-and-draft process: a specialist reads the label, finds the relevant section, drafts a response, cites it, and gets it reviewed — 20–40 minutes per request.
+
+This tool compresses the drafting step to seconds, so specialists shift from "look up and write from scratch" to "review, verify, and send."
+
+| Value driver | What it means in practice |
+|---|---|
+| **Speed** | First draft in seconds instead of 20–40 minutes per MIR |
+| **Consistency** | Every response grounded in the same label version; no specialist-to-specialist variability |
+| **Auditability** | Every claim carries a `[chunk_id]` traceable to the exact label section and DailyMed version — defensible in an FDA audit or litigation |
+| **Compliance controls** | Verbatim reproduction of boxed warnings, citation integrity checks, and off-label detection are guardrails baked into the pipeline, not afterthoughts |
+| **Off-label protection** | Automatic flag when a query references an unlabeled use — protects against inadvertent off-label promotion, which carries significant regulatory and legal risk |
+| **AE triage** | Background adverse event screen on every query — surfaces potential safety signals for Pharmacovigilance reporting, a legal obligation under 21 CFR 314.81 |
+| **Portfolio scale** | The same pipeline covers the entire drug portfolio; onboarding a new drug is a single XML ingest |
+
+A mid-size pharma handling 50,000–200,000 MIRs/year with 20–50 MI specialists could effectively double throughput without headcount growth, or redirect specialist time toward complex, judgment-intensive queries that genuinely require human expertise.
+
+> The tool drafts; a human MI specialist reviews and approves before anything reaches an HCP. It is a force multiplier for trained professionals, not an autonomous agent.
+
 ## What it does
 
 - Searches the current US drug label (DailyMed SPL) for relevant sections using **hybrid retrieval** (keyword BM25 + semantic vector search, fused with RRF)
 - Generates an answer grounded exclusively in retrieved label text
 - Requires inline citations (`[CHUNK_ID]`) for every factual claim
-- Runs **5 safety guardrails** automatically: citation integrity, verbatim safety text, numeric accuracy, off-label detection, jurisdiction consistency
+- Runs **6 safety guardrails** automatically: citation integrity, verbatim safety text, numeric accuracy, off-label detection, jurisdiction consistency, topic relevance
 - Flags potential **adverse events** for Pharmacovigilance escalation
 - Blocks out-of-context queries (non-medical questions) via topic relevance guardrail
+- Auto-detects drug names from free-text queries; supports multi-drug queries
 
 ## Drug corpus (10 drugs, DailyMed labels)
 
 warfarin sodium · metformin hydrochloride · adalimumab · apixaban · tacrolimus · methotrexate · atorvastatin calcium · lisinopril · pembrolizumab · sildenafil citrate
+
+---
+
+## Knowledge source: DailyMed SPL vs. Standard Response Documents
+
+### What this demo uses — DailyMed SPL (open, public)
+
+The FDA requires every prescription drug manufacturer to submit their prescribing information as an **SPL (Structured Product Labeling)** XML file. The NLM publishes all approved labels publicly at [dailymed.nlm.nih.gov](https://dailymed.nlm.nih.gov).
+
+This demo ingests those open-access XML files directly:
+
+```
+DailyMed SPL XML  →  parse_spl.py  →  section-level chunks  →  SQLite + vector index
+```
+
+Each chunk is one FDA label section (Boxed Warning, Dosage & Administration, Contraindications, etc.), identified by its LOINC section code. Citations in generated responses trace back to an exact label section and DailyMed version — fully auditable against the FDA-filed document.
+
+**What DailyMed SPL gives you:**
+- Complete, authoritative prescribing information for every approved US drug
+- Free, publicly accessible, updated daily as manufacturers file label revisions
+- Machine-readable structure (LOINC-coded sections) that maps cleanly to chunks
+- Covers the entire US portfolio of any manufacturer automatically
+
+**The tradeoff:** the label is a regulatory document, not a question-answer document. It states what is true about the drug; it does not answer specific clinical questions in plain language. The LLM must interpret and synthesize across sections — which introduces generation risk on complex queries.
+
+---
+
+### How a pharma company would augment this — Standard Response Documents (SRDs)
+
+A pharma company's Medical Information team maintains a library of **Standard Response Documents (SRDs)** — pre-authored, medically reviewed answers to common question types. These are not filed with the FDA; they are internal documents that encode the expert interpretation layer already.
+
+| | DailyMed SPL | Standard Response Documents |
+|---|---|---|
+| **Author** | Manufacturer, FDA-approved | Medical Affairs / MI team |
+| **Content** | Full prescribing information | Focused answers to specific question types |
+| **Granularity** | Section-level (Warnings, Dosage, etc.) | Question-level ("What is the renal dose for metformin in CKD stage 3?") |
+| **Language** | Regulatory prose | Plain clinical language, HCP-ready |
+| **Regulatory status** | FDA-filed, public | Internal, not filed — but must be label-consistent |
+| **Update cadence** | Label changes only | Maintained continuously by MI team |
+| **Generation risk** | LLM must interpret | Expert interpretation already encoded |
+
+SRDs are the preferred source for a production deployment: the expert has already cross-referenced the dosing table, the renal impairment section, and the interaction data, and written the canonical answer. The LLM's job becomes retrieval + formatting rather than synthesis.
+
+### Recommended hybrid architecture for a pharma deployment
+
+```
+User query
+    │
+    ▼
+Search SRD library  ◄── primary source: pre-vetted, question-level answers
+    │
+    ├─ high confidence match → generate from SRD  → guardrails → response
+    │
+    └─ no match / low confidence
+            │
+            ▼
+    Search DailyMed label  ◄── fallback: authoritative but requires LLM synthesis
+            │
+            ▼
+    Generate from label → guardrails → response
+            │
+            ▼
+    Flag for MI review → approved answer feeds back into SRD library
+```
+
+Over time, every novel query that gets reviewed and approved enriches the SRD library. The tool becomes a **flywheel**: the more MIRs it handles, the better the SRD corpus, the lower the generation risk on future queries.
+
+### What changes in the codebase to support SRDs
+
+The retrieval, guardrail, and generation layers are **document-agnostic** — they operate on text chunks with IDs, regardless of source. Only the ingest layer changes:
+
+| Component | DailyMed (current) | SRD augmentation |
+|---|---|---|
+| Parser | `parse_spl.py` — HL7 v3 XML | New parser per format: PDF, DOCX, HTML |
+| Chunk unit | One FDA label section | One SRD document, or paragraph-level |
+| `document_registry` | `product`, `jurisdiction`, `version` | Add `question_category`, `review_date`, `reviewer` |
+| Chunk ID | `drug_US_uuid/section_code` | `SRD-WARF-2024-003` or similar internal ID |
+| `is_boxed_warning` flag | From LOINC code | From SRD safety tier tag |
+| Retrieval, RRF, guardrails, generation | No change | No change |
+
+### Other document types the same pipeline can support
+
+| Source | Use case |
+|---|---|
+| **EU SmPC** | European jurisdiction queries — swap jurisdiction tag |
+| **REMS documents** | Risk management questions for restricted drugs |
+| **Clinical Study Reports** | Evidence-based questions beyond the label |
+| **Published literature** | Off-label evidence support where permissible |
+| **NCCN / Micromedex** | Compendia references for off-label use |
+
+---
 
 ## Architecture
 
@@ -27,7 +139,7 @@ warfarin sodium · metformin hydrochloride · adalimumab · apixaban · tacrolim
 | Fusion | Reciprocal Rank Fusion (RRF k=60) |
 | Generation (deployed) | `qwen/qwen3.8-27b` via Groq API |
 | Generation (local dev) | `qwen2.5:7b` via Ollama |
-| Guardrails | 5 pure functions — no LLM required |
+| Guardrails | 6 pure functions — no LLM required |
 
 ### Ingestion pipeline
 
@@ -60,7 +172,7 @@ flowchart TD
     TK --> AE([AE screen\nbackground thread])
     TK --> PB[Prompt builder\nsystem prompt + context\n+ citation reminder]
     PB --> LLM[LLM generation\nqwen3.8-27b / qwen2.5:7b]
-    LLM --> GR[5 safety guardrails\ncitations · verbatim · numbers\noff-label · jurisdiction]
+    LLM --> GR[6 safety guardrails\ncitations · verbatim · numbers\noff-label · jurisdiction · topic]
     GR --> RS([Cited response])
 
     style Q fill:#dbeafe,stroke:#3b82f6

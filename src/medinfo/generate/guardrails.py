@@ -28,6 +28,10 @@ logger = logging.getLogger(__name__)
 # Regex to find all [CHUNK_ID] citations in answer text
 _CITATION_RE = re.compile(r"\[([^\[\]]+)\]")
 
+# SPL internal cross-references embedded inside label text, e.g. "[see Warnings and Precautions (5.1)]"
+# These are part of the FDA label prose, not invented citation IDs — exclude them from citation checks.
+_SPL_XREF_RE = re.compile(r"^see\s+.+\(\d+(?:\.\d+)?\)$", re.IGNORECASE)
+
 # Regex to extract numeric values (doses, thresholds) from text
 # Matches patterns like: 5 mg, 2.5 mg/kg, 30 mL/min, 0.1 mg/dL
 _NUMBER_RE = re.compile(
@@ -74,10 +78,12 @@ def citations(answer: str, chunks: list[RetrievedChunk]) -> GuardrailResult:
     enforces that nothing is cited that wasn't retrieved.
     """
     valid_ids = {c.chunk_id for c in chunks}
-    cited_ids = set(_CITATION_RE.findall(answer))
+    all_bracket_matches = set(_CITATION_RE.findall(answer))
 
-    # Filter out "References:" list at the end — look at inline citations only
-    # (the References line counts as a citation too; we just check validity)
+    # Strip SPL-style internal cross-references (e.g. "see Warnings and Precautions (5.1)")
+    # that appear verbatim inside label prose — these are not invented citation IDs.
+    cited_ids = {m for m in all_bracket_matches if not _SPL_XREF_RE.match(m)}
+
     if not cited_ids:
         return {"passed": False, "details": "Answer contains no citations."}
 
@@ -119,10 +125,11 @@ def verbatim(answer: str, chunks: list[RetrievedChunk]) -> GuardrailResult:
 def _get_verbatim_probe(text: str, min_words: int = 10) -> str:
     """
     Extract a verbatim probe: the first min_words consecutive words from the
-    chunk text, stripped of table artifacts. Used to check the answer reproduces
-    at least the opening of the safety section verbatim.
+    chunk text, stripped of table artifacts and bracket content (SPL cross-refs,
+    citation IDs). Same stripping applied to answer_stripped so both sides match.
     """
     clean = re.sub(r"\|[^\n]*\|", "", text)   # strip markdown table rows
+    clean = _CITATION_RE.sub("", clean)        # strip [any bracket content] including SPL xrefs
     clean = re.sub(r"\s+", " ", clean).strip()
     words = clean.split()
     return " ".join(words[:min_words]) if len(words) >= min_words else " ".join(words)
