@@ -27,7 +27,7 @@ OLLAMA_BASE_URL = "http://localhost:11434/v1"
 
 # Groq defaults
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = "qwen/qwen3.8-27b"
 
 # HuggingFace Inference API defaults (OpenAI-compatible serverless endpoint)
 # router.huggingface.co is the current serverless inference endpoint (2025+);
