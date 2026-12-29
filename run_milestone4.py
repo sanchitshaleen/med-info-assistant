@@ -22,11 +22,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
+from medinfo.eval.autorater import AutoRater
 from medinfo.eval.runner import GOLDEN_PATH, print_report, run_evaluation
-from medinfo.generate.llm import EvalClient, GenerationClient
+from medinfo.generate.llm import EvalClient, GenerationClient, GROQ_BASE_URL, _groq_api_key
 from medinfo.generate.pipeline import MedInfoPipeline
 from medinfo.index.embed import get_embedding_client
 from medinfo.index.store import Store
+
+# Judge model — deliberately different from generator (qwen/qwen3.8-27b) for anti-circularity
+GROQ_JUDGE_MODEL = "openai/gpt-oss-120b"
 
 DB_PATH = "data/medinfo.db"
 
@@ -66,6 +70,8 @@ def main() -> None:
                         help="Path to golden_qa.yaml")
     parser.add_argument("--dump-json", default=None, metavar="PATH",
                         help="Write eval results to a JSON file (e.g. data/eval_results.json)")
+    parser.add_argument("--autorater", action="store_true",
+                        help="Score each answer with the LLM autorater (Groq judge, anti-circularity model)")
     args = parser.parse_args()
 
     embed_client = get_embedding_client()
@@ -81,6 +87,27 @@ def main() -> None:
         )
         eval_client = EvalClient()
 
+    # Autorater: Groq judge with a different model than the generator
+    autorater = None
+    if args.autorater:
+        groq_key = _groq_api_key()
+        if not groq_key:
+            logging.error("--autorater requires GROQ_API_KEY in env or .streamlit/secrets.toml")
+            sys.exit(1)
+        judge_client = GenerationClient(
+            model=GROQ_JUDGE_MODEL,
+            base_url=GROQ_BASE_URL,
+            api_key=groq_key,
+            max_tokens=800,
+            temperature=0.0,
+        )
+        autorater = AutoRater(judge_client, model_name=GROQ_JUDGE_MODEL)
+        logging.info("AutoRater: judge model=%s (anti-circularity)", GROQ_JUDGE_MODEL)
+
+    # When running with autorater, also use Groq for generation (not Ollama stub)
+    if args.autorater and args.heuristic_only:
+        gen_client = GenerationClient()   # auto-detects Groq
+
     with Store(args.db) as store:
         store.connect(load_vec=True)
         pipeline = MedInfoPipeline(store, embed_client, gen_client)
@@ -90,6 +117,7 @@ def main() -> None:
             golden_path=Path(args.golden),
             heuristic_only=args.heuristic_only,
             eval_client=eval_client,
+            autorater=autorater,
             limit=args.limit,
             intent_filter=args.intent,
         )
