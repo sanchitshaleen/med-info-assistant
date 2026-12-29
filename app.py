@@ -824,6 +824,7 @@ with col_results:
         n_chunks = len(chunks_data)
         n_citations = len(set(re.findall(r"\[([^\[\]]+)\]", answer_text)))
         n_pass = sum(1 for v in guardrail_results.values() if v.get("passed"))
+        n_total = len(guardrail_results)
         st.markdown(f"""
         <div class="metric-row">
           <div class="metric-tile">
@@ -835,7 +836,7 @@ with col_results:
             <div class="lbl">Unique citations</div>
           </div>
           <div class="metric-tile">
-            <div class="val">{n_pass}/5</div>
+            <div class="val">{n_pass}/{n_total}</div>
             <div class="lbl">Guardrails passed</div>
           </div>
         </div>
