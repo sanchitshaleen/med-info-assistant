@@ -73,14 +73,20 @@ class HybridRetriever:
         query: str,
         product: str,
         jurisdiction: str = "US",
+        top_k: int | None = None,
     ) -> list[RetrievedChunk]:
         """
         Run hybrid retrieval for a query against a product's current label.
 
         Returns a ranked list of RetrievedChunk objects (best first).
         Falls back to keyword-only if vector search fails (e.g. no embeddings yet).
+
+        Args:
+            top_k: Override self.top_k for this call (used by query decomposition
+                   to retrieve fewer chunks per sub-query).
         """
-        candidates: int = self.top_k * _CANDIDATE_MULTIPLIER
+        effective_k = top_k if top_k is not None else self.top_k
+        candidates: int = effective_k * _CANDIDATE_MULTIPLIER
 
         # --- Keyword search (FTS5 BM25) ---
         kw_rows = self.store.keyword_search(query, product, jurisdiction, limit=candidates)
@@ -123,4 +129,4 @@ class HybridRetriever:
             ))
 
         fused.sort(key=lambda c: c.rrf_score, reverse=True)
-        return fused[: self.top_k]
+        return fused[:effective_k]

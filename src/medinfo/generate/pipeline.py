@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from ..index.embed import EmbeddingClient
+from ..index.query_decomp import decompose_query
 from ..index.retrieval import HybridRetriever, RetrievedChunk
 from ..index.store import Store
 from ..models import AuditRecord, Inquiry
@@ -79,11 +80,13 @@ class MedInfoPipeline:
         gen_client: GenerationClient,
         top_k: int = 8,
         prompt_version: str = "1.0.0",
+        use_decomposition: bool = True,
     ) -> None:
         self.retriever = HybridRetriever(store, embed_client, top_k=top_k)
         self.gen_client = gen_client
         self.system_prompt = load_system_prompt(prompt_version)
         self.prompt_version = prompt_version
+        self.use_decomposition = use_decomposition
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ae-screen")
 
     def answer(self, inquiry: Inquiry) -> AnswerResult:
@@ -125,12 +128,27 @@ class MedInfoPipeline:
                 ae_flagged=False,
             )
 
-        # 1. Retrieve
-        chunks = self.retriever.retrieve(
-            inquiry.text,
-            product=product,
-            jurisdiction=jurisdiction_val,
-        )
+        # 1. Retrieve (with optional multi-agentic decomposition)
+        if self.use_decomposition:
+            sub_queries = decompose_query(inquiry.text, product, self.gen_client)
+        else:
+            sub_queries = [inquiry.text]
+
+        per_query_k = max(1, self.retriever.top_k // len(sub_queries))
+        seen_ids: set[str] = set()
+        chunks: list[RetrievedChunk] = []
+        for sq in sub_queries:
+            for chunk in self.retriever.retrieve(sq, product=product, jurisdiction=jurisdiction_val, top_k=per_query_k):
+                if chunk.chunk_id not in seen_ids:
+                    seen_ids.add(chunk.chunk_id)
+                    chunks.append(chunk)
+        chunks = chunks[: self.retriever.top_k]
+
+        if len(sub_queries) > 1:
+            logger.info(
+                "Decomposed into %d sub-queries → %d unique chunks for inquiry %s",
+                len(sub_queries), len(chunks), inquiry_id,
+            )
         if not chunks:
             logger.warning("No chunks retrieved for inquiry %s", inquiry_id)
 
