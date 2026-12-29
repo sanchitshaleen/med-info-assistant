@@ -617,6 +617,9 @@ elif gen_backend in ("Groq", "HF"):
       using label-grounded retrieval.
     </div>
     """, unsafe_allow_html=True)
+    if st.button("🔄 Reload pipeline", help="Clear cached pipeline and retry backend detection"):
+        _load_pipeline.clear()
+        st.rerun()
 
 # ── Layout: form | results ───────────────────────────────────────────────────
 col_form, col_results = st.columns([1, 2], gap="large")
