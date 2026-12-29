@@ -9,9 +9,16 @@ Citation format: [CHUNK_ID] — the model is instructed to use this inline.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from ..index.retrieval import RetrievedChunk
+
+# Salt/form suffixes that appear in generic names but shouldn't be used as drug stems
+_SALT_SUFFIXES = frozenset([
+    "sodium", "calcium", "citrate", "hydrochloride", "sulfate", "acetate",
+    "phosphate", "maleate", "tartrate", "chloride", "bromide", "fumarate",
+])
 
 _PROMPTS_DIR = Path(__file__).parents[3] / "prompts"
 
@@ -65,6 +72,24 @@ def build_context_block(chunks: list[RetrievedChunk]) -> str:
     return "\n".join(lines)
 
 
+def _expand_drug_name(text: str, product: str) -> str:
+    """
+    If the question uses an abbreviated or partial drug name, expand it to the
+    full generic name so the LLM never sees a mismatch between question and header.
+
+    E.g. "warfarin" → "warfarin sodium", "metformin" → "metformin hydrochloride".
+    Does nothing if the full name is already present.
+    """
+    if not product or product.lower() in text.lower():
+        return text
+    stems = [w for w in product.lower().split() if len(w) >= 5 and w not in _SALT_SUFFIXES]
+    for stem in stems:
+        pattern = r'\b' + re.escape(stem) + r'\b'
+        if re.search(pattern, text, re.IGNORECASE):
+            return re.sub(pattern, product, text, count=1, flags=re.IGNORECASE)
+    return text
+
+
 def build_user_message(
     inquiry_text: str,
     product: str,
@@ -85,13 +110,19 @@ def build_user_message(
         products:       All products when multi-product query; overrides product display.
     """
     product_display = ", ".join(products) if products and len(products) > 1 else product
+
+    # Expand abbreviated drug names in the question so the LLM sees the full generic name
+    all_products = products if products and len(products) > 1 else [product]
+    normalized_text = inquiry_text
+    for prod in all_products:
+        normalized_text = _expand_drug_name(normalized_text, prod)
+
     header = (
         f"INQUIRY\n"
         f"Product: {product_display}\n"
-        f"Note: The question may use a common name or brand name for the same drug — treat as equivalent.\n"
         f"Jurisdiction: {jurisdiction}\n"
         f"Requester type: {requester_type}\n"
-        f"Question: {inquiry_text}"
+        f"Question: {normalized_text}"
     )
     context = build_context_block(chunks)
     citation_reminder = (
