@@ -19,7 +19,7 @@ st.set_page_config(
     page_title="Eval Dashboard — Med Info",
     page_icon="📊",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
 # ── CSS (mirrors main app style) ─────────────────────────────────────────────
@@ -27,7 +27,9 @@ st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
 html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
-#MainMenu, footer, header { visibility: hidden; }
+#MainMenu, footer { visibility: hidden; }
+header { visibility: hidden; }
+[data-testid="collapsedControl"] { visibility: visible !important; }
 .block-container { padding-top: 0 !important; padding-bottom: 2rem; max-width: 1400px; }
 
 .app-header {
