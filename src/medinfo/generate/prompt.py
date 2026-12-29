@@ -88,6 +88,7 @@ def build_user_message(
     header = (
         f"INQUIRY\n"
         f"Product: {product_display}\n"
+        f"Note: The question may use a common name or brand name for the same drug — treat as equivalent.\n"
         f"Jurisdiction: {jurisdiction}\n"
         f"Requester type: {requester_type}\n"
         f"Question: {inquiry_text}"
