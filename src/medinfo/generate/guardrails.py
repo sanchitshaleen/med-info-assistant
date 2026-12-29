@@ -17,10 +17,13 @@ Spec §5 guardrails:
 """
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 from ..index.retrieval import RetrievedChunk
+
+logger = logging.getLogger(__name__)
 
 # Regex to find all [CHUNK_ID] citations in answer text
 _CITATION_RE = re.compile(r"\[([^\[\]]+)\]")
@@ -47,8 +50,10 @@ _MEDICAL_KEYWORDS = frozenset([
     # drug / pharmacology
     "drug", "medication", "medicine", "dose", "dosing", "dosage", "mg", "mcg",
     "tablet", "capsule", "injection", "infusion", "oral", "topical", "inhale",
-    # clinical
+    # label / regulatory
+    "label", "labeling", "prescribing", "boxed", "black box", "pi ", "package insert",
     "indication", "contraindication", "warning", "precaution", "interaction",
+    # clinical
     "adverse", "side effect", "toxicity", "overdose", "renal", "hepatic",
     "pregnancy", "lactation", "pediatric", "geriatric", "monitor",
     "efficacy", "pharmacokinetic", "metabolism", "clearance", "half-life",
@@ -222,14 +227,17 @@ def topic_relevance(inquiry_text: str, drug_name: str = "") -> GuardrailResult:
     drug_lower = drug_name.lower()
 
     # Pass if drug name is mentioned (even a partial match for multi-word names)
-    if drug_lower and any(word in text_lower for word in drug_lower.split()):
-        return {"passed": True, "details": "Query mentions the drug name."}
+    if drug_lower:
+        matched = [w for w in drug_lower.split() if w in text_lower]
+        if matched:
+            return {"passed": True, "details": f"Query mentions drug word(s): {matched}."}
 
     # Pass if any medical keyword is present
     for kw in _MEDICAL_KEYWORDS:
         if kw in text_lower:
             return {"passed": True, "details": f"Medical keyword detected: '{kw}'."}
 
+    logger.info("topic_relevance FAILED | drug_name=%r | text=%r", drug_name, inquiry_text[:120])
     return {
         "passed": False,
         "details": (
