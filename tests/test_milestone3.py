@@ -97,6 +97,17 @@ class TestCitationsGuardrail:
         result = citations(answer, [chunk])
         assert result["passed"] is True, result["details"]
 
+    def test_spl_xref_with_trailing_space_does_not_fail(self):
+        # DailyMed XML serialises cross-references with a trailing space inside the bracket:
+        # "[see Warnings and Precautions (5.1) ]" — the regex must tolerate that.
+        chunk = _chunk("warf/bw", "Fatal bleeding [see Warnings and Precautions (5.1) ].")
+        answer = (
+            "Fatal bleeding [see Warnings and Precautions (5.1) ]. "
+            "[warf/bw]\n\nReferences: [warf/bw]"
+        )
+        result = citations(answer, [chunk])
+        assert result["passed"] is True, result["details"]
+
 
 # ---------------------------------------------------------------------------
 # verbatim guardrail

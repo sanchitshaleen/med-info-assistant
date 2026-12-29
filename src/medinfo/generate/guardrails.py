@@ -30,7 +30,7 @@ _CITATION_RE = re.compile(r"\[([^\[\]]+)\]")
 
 # SPL internal cross-references embedded inside label text, e.g. "[see Warnings and Precautions (5.1)]"
 # These are part of the FDA label prose, not invented citation IDs — exclude them from citation checks.
-_SPL_XREF_RE = re.compile(r"^see\s+.+\(\d+(?:\.\d+)?\)$", re.IGNORECASE)
+_SPL_XREF_RE = re.compile(r"^see\s+.+\(\d+(?:\.\d+)?\)\s*$", re.IGNORECASE)
 
 # Regex to extract numeric values (doses, thresholds) from text
 # Matches patterns like: 5 mg, 2.5 mg/kg, 30 mL/min, 0.1 mg/dL
