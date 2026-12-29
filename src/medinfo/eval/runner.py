@@ -26,6 +26,7 @@ import yaml
 from ..generate.pipeline import AnswerResult, MedInfoPipeline
 from ..index.retrieval import RetrievedChunk
 from ..models import Inquiry, RequesterType
+from .autorater import AutoRater, AutoRaterResult
 from .metrics import (
     EvalResult,
     MetricScore,
@@ -62,6 +63,7 @@ def run_evaluation(
     golden_path: Path = GOLDEN_PATH,
     heuristic_only: bool = False,
     eval_client=None,
+    autorater: Optional[AutoRater] = None,
     limit: Optional[int] = None,
     intent_filter: Optional[str] = None,
 ) -> list[EvalResult]:
@@ -122,6 +124,29 @@ def run_evaluation(
         if not heuristic_only and eval_client is not None:
             scores.append(llm_faithfulness(answer_result.answer, answer_result.chunks, eval_client))
             scores.append(llm_answer_relevance(answer_result.answer, question_text, eval_client))
+
+        # Autorater: 4-dimension rubric scoring (independent of eval_client)
+        autorater_result: Optional[AutoRaterResult] = None
+        if autorater is not None:
+            autorater_result = autorater.rate(
+                query=question_text,
+                chunks=answer_result.chunks,
+                answer=answer_result.answer,
+            )
+            # Add each dimension as a MetricScore for aggregation/reporting
+            for dim in autorater_result.dimensions:
+                scores.append(MetricScore(
+                    name=f"ar_{dim.name}",
+                    score=dim.normalised,
+                    method="autorater",
+                    details=f"{dim.score}/5 — {dim.rationale}",
+                ))
+            scores.append(MetricScore(
+                name="ar_aggregate",
+                score=autorater_result.aggregate_score,
+                method="autorater",
+                details=f"{autorater_result.aggregate_raw:.1f}/5 mean across 4 dimensions",
+            ))
 
         # Use LLM scores when available, otherwise heuristic
         final_scores = {}
