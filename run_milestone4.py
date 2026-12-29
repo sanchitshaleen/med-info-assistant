@@ -67,8 +67,17 @@ def main() -> None:
     args = parser.parse_args()
 
     embed_client = get_embedding_client()
-    gen_client = _StubGenerationClient() if args.heuristic_only else GenerationClient()
-    eval_client = None if args.heuristic_only else EvalClient()
+    if args.heuristic_only:
+        gen_client = _StubGenerationClient()
+        eval_client = None
+    else:
+        # Force Ollama for local eval (bypasses cloud API keys in secrets.toml)
+        gen_client = GenerationClient(
+            model="llama3.1",
+            base_url="http://localhost:11434/v1",
+            api_key="ollama",
+        )
+        eval_client = EvalClient()
 
     with Store(args.db) as store:
         store.connect(load_vec=True)

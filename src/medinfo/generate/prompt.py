@@ -68,4 +68,10 @@ def build_user_message(
         f"Question: {inquiry_text}"
     )
     context = build_context_block(chunks)
-    return f"{header}\n\n{context}\n\nPlease draft a response based solely on the CONTEXT above."
+    citation_reminder = (
+        "IMPORTANT: Every sentence in your answer MUST end with the chunk ID in square brackets "
+        "copied exactly from the CONTEXT headers above (e.g. [warfarin_US_xyz/34066-1]). "
+        "Do NOT write a sentence without a citation. "
+        "End with: References: [id1], [id2], ..."
+    )
+    return f"{header}\n\n{context}\n\n{citation_reminder}\n\nDraft your cited response:"

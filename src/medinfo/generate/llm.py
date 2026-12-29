@@ -92,7 +92,7 @@ class GenerationClient:
         model: str | None = None,
         base_url: str | None = None,
         api_key: str | None = None,
-        max_tokens: int = 400,
+        max_tokens: int = 600,
         temperature: float = 0.1,
     ) -> None:
         self._explicit_model = model

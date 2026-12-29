@@ -17,10 +17,22 @@ If the question is NOT about that drug's pharmacology, dosing, safety, efficacy,
 
 Replace [DRUG] with the drug name from the inquiry header. Do not add any other text.
 
+## Citation format — CRITICAL
+Every factual sentence MUST end with the CHUNK_ID in square brackets taken directly from the CONTEXT header (the text between "---[" and "]"). Do NOT invent or omit chunk IDs.
+
+Example of correct citation format:
+  CONTEXT contains: --- [warfarin_US_abc123/34066-1] Boxed Warning ---
+  Warfarin Sodium can cause major or fatal bleeding.
+
+  CORRECT response sentence: Warfarin Sodium can cause major or fatal bleeding [warfarin_US_abc123/34066-1].
+  WRONG (no citation):        Warfarin Sodium can cause major or fatal bleeding.
+  WRONG (invented ID):        Warfarin Sodium can cause major or fatal bleeding [ref1].
+
 ## Format rules
 - Write in professional, plain English. No bullet points unless the label uses them.
 - Keep the response under 400 words.
-- End every response with a "References" line listing the CHUNK_IDs cited: References: [CHUNK_ID_1], [CHUNK_ID_2], ...
+- Cite EVERY factual sentence with [CHUNK_ID] immediately after the sentence, before the period.
+- End every response with a "References" line: References: [CHUNK_ID_1], [CHUNK_ID_2], ...
 - Do not add information not present in the CONTEXT.
 - Do not include disclaimers about consulting a physician — the audience is trained Medical Affairs professionals.
 
