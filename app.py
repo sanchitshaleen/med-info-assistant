@@ -711,6 +711,14 @@ with col_form:
             st.session_state["_prefill_q"] = ex_q
             st.rerun()
 
+# Auto-detect products from question on submit; override multiselect when found
+_auto_detected: list[str] = []
+if submitted and question.strip():
+    from medinfo.index.product_detect import detect_products as _detect
+    _auto_detected = _detect(question, drugs, brand_map)
+    if _auto_detected:
+        selected_products = _auto_detected
+
 # Derive primary drug for single-product backward compatibility
 drug = selected_products[0] if selected_products else drugs[0]
 
@@ -722,7 +730,7 @@ with col_results:
                     justify-content:center;height:380px;color:#94a3b8;text-align:center;">
           <div style="font-size:3rem;margin-bottom:1rem;opacity:0.5;">📋</div>
           <div style="font-size:1rem;font-weight:500;color:#cbd5e1;">
-            Select a drug, enter your question, and click Generate
+            Enter your question and click Generate — drugs are auto-detected
           </div>
           <div style="font-size:0.8rem;margin-top:0.5rem;color:#e2e8f0;">
             Answers are grounded in DailyMed label text with inline citations
@@ -730,6 +738,9 @@ with col_results:
         </div>
         """, unsafe_allow_html=True)
     else:
+        if _auto_detected:
+            label_str = ", ".join(f"**{p}**" for p in _auto_detected)
+            st.info(f"🔍 Auto-detected from question: {label_str}", icon=None)
         with st.spinner("Retrieving label sections and generating response…"):
             if is_demo or pipeline is None:
                 result = _demo_answer(drug, question)
