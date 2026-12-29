@@ -29,6 +29,47 @@ warfarin sodium · metformin hydrochloride · adalimumab · apixaban · tacrolim
 | Generation (local dev) | `qwen2.5:7b` via Ollama |
 | Guardrails | 5 pure functions — no LLM required |
 
+### Ingestion pipeline
+
+```mermaid
+flowchart LR
+    A([DailyMed SPL\nXML]) --> B[XML Parser]
+    B --> C[Chunker\nby section code]
+    C --> D[(SQLite\nchunks +\ndocument_registry)]
+    C --> E[all-MiniLM-L6-v2\nembeddings]
+    E --> F[(sqlite-vec\nvector index)]
+    C --> G[(FTS5\nBM25 index)]
+
+    style A fill:#dbeafe,stroke:#3b82f6
+    style D fill:#f0fdf4,stroke:#22c55e
+    style F fill:#f0fdf4,stroke:#22c55e
+    style G fill:#f0fdf4,stroke:#22c55e
+```
+
+### Query-time pipeline
+
+```mermaid
+flowchart TD
+    Q([User query\n+ drug + jurisdiction]) --> TR{Topic relevance\nguardrail}
+    TR -->|fail| RF([Refusal])
+    TR -->|pass| KW[FTS5 keyword search\nBM25]
+    TR -->|pass| VS[Vector search\nall-MiniLM-L6-v2]
+    KW --> RRF[RRF fusion\nk=60]
+    VS --> RRF
+    RRF --> TK[Top 4 chunks\n≤2000 chars each]
+    TK --> AE([AE screen\nbackground thread])
+    TK --> PB[Prompt builder\nsystem prompt + context\n+ citation reminder]
+    PB --> LLM[LLM generation\nqwen3.8-27b / qwen2.5:7b]
+    LLM --> GR[5 safety guardrails\ncitations · verbatim · numbers\noff-label · jurisdiction]
+    GR --> RS([Cited response])
+
+    style Q fill:#dbeafe,stroke:#3b82f6
+    style RF fill:#fee2e2,stroke:#ef4444
+    style RS fill:#f0fdf4,stroke:#22c55e
+    style AE fill:#fef9c3,stroke:#eab308
+    style GR fill:#fef3c7,stroke:#f59e0b
+```
+
 ## Running locally
 
 ```bash
