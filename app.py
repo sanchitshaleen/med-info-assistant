@@ -645,23 +645,23 @@ if "_question_input" not in st.session_state:
 if "drug_multiselect" not in st.session_state:
     st.session_state["drug_multiselect"] = []
 
-
-def _on_question_change() -> None:
-    """Auto-populate drug multiselect whenever the question textarea changes."""
+# ── Synchronous detection: runs every render, no on_change needed ─────────────
+# Streamlit commits all widget values to session state BEFORE the script reruns,
+# so "_question_input" already holds the user's latest text at this point.
+_q_now = st.session_state.get("_question_input", "")
+_q_prev = st.session_state.get("_q_prev", None)   # None = first load
+if _q_now != _q_prev:
     from medinfo.index.product_detect import detect_products as _detect
-    q = st.session_state.get("_question_input", "")
-    st.session_state["drug_multiselect"] = _detect(q, drugs, brand_map) if q.strip() else []
-
+    st.session_state["drug_multiselect"] = _detect(_q_now, drugs, brand_map) if _q_now.strip() else []
+    st.session_state["_q_prev"] = _q_now
 
 with col_form:
     st.markdown('<div class="section-label">Inquiry</div>', unsafe_allow_html=True)
 
     with st.container():
-        # Question — on_change auto-populates the drug field
         question = st.text_area(
             "Medical information question",
             key="_question_input",
-            on_change=_on_question_change,
             height=130,
             placeholder=(
                 "e.g. Compare tacrolimus and warfarin bleeding risk, "
@@ -669,7 +669,7 @@ with col_form:
             ),
         )
 
-        # Drug field — blank by default, auto-filled from question
+        # Drug field — blank by default, auto-filled from question text
         col_prod, col_detect = st.columns([3, 1])
         with col_prod:
             selected_products = st.multiselect(
@@ -684,6 +684,7 @@ with col_form:
                 from medinfo.index.product_detect import detect_products as _detect
                 detected = _detect(question, drugs, brand_map)
                 st.session_state["drug_multiselect"] = detected
+                st.session_state["_q_prev"] = question
                 if not detected:
                     st.warning("No known drugs detected. Please select manually.")
                 st.rerun()
@@ -721,19 +722,11 @@ with col_form:
         if st.button(f"↗ {label}", help=ex_q, key=f"ex_{'_'.join(ex_products)}"):
             st.session_state["_question_input"] = ex_q
             st.session_state["drug_multiselect"] = ex_products
+            st.session_state["_q_prev"] = ex_q   # mark as already-detected so sync block skips it
             st.session_state["_auto_submit"] = True
             st.rerun()
 
-# If submitted but drug field is still empty, detect and rerun so field shows the result
-if submitted and question.strip() and not selected_products:
-    from medinfo.index.product_detect import detect_products as _detect
-    _late_detected = _detect(question, drugs, brand_map)
-    if _late_detected:
-        st.session_state["drug_multiselect"] = _late_detected
-        st.session_state["_auto_submit"] = True
-        st.rerun()
-
-# Fall back to first drug only if everything else failed (no detection, nothing typed)
+# Fall back to first drug only if nothing was detected and nothing was manually selected
 if not selected_products:
     selected_products = [drugs[0]]
 
